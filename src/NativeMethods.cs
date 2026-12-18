@@ -15,6 +15,7 @@ namespace YamahaFlyout
         public const int WM_PAINT = 0x000F;
         public const int WM_ERASEBKGND = 0x0014;
         public const int WM_NCCALCSIZE = 0x0083;
+        public const int WM_DPICHANGED = 0x02E0;
         public const int WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
         public const int WM_SETTINGCHANGE = 0x001A;
 
@@ -46,6 +47,7 @@ namespace YamahaFlyout
         public const int FW_NORMAL = 400;
         public const int FW_SEMIBOLD = 600;
         public const int CLEARTYPE_QUALITY = 5;
+        public const int CLEARTYPE_NATURAL_QUALITY = 6;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -152,6 +154,36 @@ namespace YamahaFlyout
         [DllImport("user32.dll")]
         public static extern int GetSystemMetrics(int nIndex);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        public static void EnablePerMonitorV2Dpi()
+        {
+            try
+            {
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+                SetProcessDpiAwarenessContext(new IntPtr(-4));
+            }
+            catch { }
+        }
+
+        public static float GetWindowDpiScale(IntPtr hwnd)
+        {
+            try
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    uint dpi = GetDpiForWindow(hwnd);
+                    if (dpi >= 96 && dpi <= 480) return dpi / 96.0f;
+                }
+            }
+            catch { }
+            return 1.0f;
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DestroyIcon(IntPtr hIcon);
@@ -237,7 +269,7 @@ namespace YamahaFlyout
             return CreateFontW(
                 -pixelHeight, 0, 0, 0, weight,
                 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0,
-                CLEARTYPE_QUALITY, 0, faceName);
+                CLEARTYPE_NATURAL_QUALITY, 0, faceName);
         }
 
         public static void DrawGlassText(IntPtr hTheme, IntPtr memDc, IntPtr hFont, string text, System.Drawing.Color color, RECT rect, uint flags)

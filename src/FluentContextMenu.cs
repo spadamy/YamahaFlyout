@@ -156,6 +156,12 @@ namespace YamahaFlyout
             if (MenuClosed != null) MenuClosed();
         }
 
+        protected override void OnDpiScaleChanged()
+        {
+            CreateFonts();
+            Invalidate();
+        }
+
         protected override void OnRenderCard(Graphics g, int w, int h)
         {
             for (int i = 0; i < _items.Count; i++)

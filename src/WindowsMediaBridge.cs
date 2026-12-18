@@ -43,6 +43,11 @@ namespace YamahaFlyout
         private GlobalSystemMediaTransportControlsSessionManager _manager;
         private bool _initFailed;
 
+        public void ReleaseIdleResources()
+        {
+            _manager = null;
+        }
+
         private static Task<T> AwaitWinRt<T>(IAsyncOperation<T> op)
         {
             var tcs = new TaskCompletionSource<T>();

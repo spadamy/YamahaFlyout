@@ -46,6 +46,7 @@ namespace YamahaFlyout
                     }
                 }
 
+                NativeMethods.EnablePerMonitorV2Dpi();
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, ex) => { };
 

@@ -66,6 +66,15 @@ namespace YamahaFlyout
 
         public void UpdateDpiScale()
         {
+            if (IsHandleCreated)
+            {
+                float s = NativeMethods.GetWindowDpiScale(Handle);
+                if (s >= 1.0f)
+                {
+                    DpiScale = s;
+                    return;
+                }
+            }
             try
             {
                 using (Graphics g = CreateGraphics())
@@ -179,7 +188,8 @@ namespace YamahaFlyout
                         {
                             // Alpha = 1 lets native Windows 11 frosted Acrylic shine through cleanly while keeping hit-testing active
                             g.Clear(Color.FromArgb(1, 0, 0, 0));
-                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            g.SmoothingMode = SmoothingMode.HighQuality;
+                            g.CompositingQuality = CompositingQuality.HighQuality;
                             g.PixelOffsetMode = PixelOffsetMode.Default;
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
@@ -204,6 +214,12 @@ namespace YamahaFlyout
                 return;
             }
 
+            if (m.Msg == NativeMethods.WM_DPICHANGED)
+            {
+                UpdateDpiScale();
+                OnDpiScaleChanged();
+            }
+
             if (m.Msg == NativeMethods.WM_DWMCOLORIZATIONCOLORCHANGED || m.Msg == NativeMethods.WM_SETTINGCHANGE)
             {
                 OnSystemThemeChanged();
@@ -211,6 +227,8 @@ namespace YamahaFlyout
 
             base.WndProc(ref m);
         }
+
+        protected virtual void OnDpiScaleChanged() { }
 
         protected virtual void OnSystemThemeChanged() { }
 
@@ -319,6 +337,7 @@ namespace YamahaFlyout
         private readonly Timer _dismissCheckTimer;
         private readonly Timer _volumeThrottleTimer;
         private readonly Timer _slideAnimTimer;
+        private readonly Timer _idleTrimTimer;
 
         private DateTime _suppressVolumeSyncUntilUtc = DateTime.MinValue;
         private DateTime _suppressPlaybackSyncUntilUtc = DateTime.MinValue;
@@ -362,7 +381,7 @@ namespace YamahaFlyout
             _winSnap = new WindowsMediaSnapshot();
             _theme = WindowsTheme.ReadCurrent();
 
-            _openPollTimer = new Timer { Interval = 1300 };
+            _openPollTimer = new Timer { Interval = 1500 };
             _openPollTimer.Tick += async (s, e) => await RefreshStateAsync();
 
             _dismissCheckTimer = new Timer { Interval = 45 };
@@ -377,6 +396,18 @@ namespace YamahaFlyout
 
             _slideAnimTimer = new Timer { Interval = 15 };
             _slideAnimTimer.Tick += OnSlideAnimTick;
+
+            // Runs once 450ms after hiding so final WinForms focus/hide pages get trimmed cleanly
+            _idleTrimTimer = new Timer { Interval = 450 };
+            _idleTrimTimer.Tick += (s, e) =>
+            {
+                _idleTrimTimer.Stop();
+                if (!IsVisible)
+                {
+                    _winMedia.ReleaseIdleResources();
+                    NativeMethods.TrimMemory();
+                }
+            };
 
             _controlCard = new ControlCardForm(this);
             _mediaCard = new MediaCardForm(this);
@@ -422,6 +453,7 @@ namespace YamahaFlyout
         public void ShowFlyout()
         {
             if (_disposed) return;
+            _idleTrimTimer.Stop();
 
             _theme = WindowsTheme.ReadCurrent();
             _controlCard.ApplyTheme(_theme);
@@ -467,7 +499,8 @@ namespace YamahaFlyout
             _controlCard.ReleaseSurfaceBuffer();
             _mediaCard.ReleaseSurfaceBuffer();
             DisposeAlbumArt();
-            NativeMethods.TrimMemory();
+            _idleTrimTimer.Stop();
+            _idleTrimTimer.Start();
         }
 
         private void OnSlideAnimTick(object sender, EventArgs e)
@@ -659,21 +692,25 @@ namespace YamahaFlyout
                 {
                     using (var ms = new MemoryStream(bytes))
                     using (var raw = Image.FromStream(ms))
+                    using (var ia = new ImageAttributes())
                     {
+                        ia.SetWrapMode(WrapMode.TileFlipXY);
                         int sz = (int)Math.Round(64 * _mediaCard.CurrentDpiScale);
                         var scaled = new Bitmap(sz, sz, PixelFormat.Format32bppPArgb);
                         using (Graphics g = Graphics.FromImage(scaled))
                         {
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            g.SmoothingMode = SmoothingMode.HighQuality;
+                            g.CompositingQuality = CompositingQuality.HighQuality;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-                            // Center-crop (cover) so 16:9 YouTube thumbnails fill the 64x64 square cleanly without stretching
+                            // Center-crop (cover) with TileFlipXY so 16:9 YouTube thumbnails and square covers stay razor-sharp
                             int srcW = raw.Width;
                             int srcH = raw.Height;
                             int cropSize = Math.Min(srcW, srcH);
                             int cropX = (srcW - cropSize) / 2;
                             int cropY = (srcH - cropSize) / 2;
-                            g.DrawImage(raw, new Rectangle(0, 0, sz, sz), new Rectangle(cropX, cropY, cropSize, cropSize), GraphicsUnit.Pixel);
+                            g.DrawImage(raw, new Rectangle(0, 0, sz, sz), cropX, cropY, cropSize, cropSize, GraphicsUnit.Pixel, ia);
                         }
                         _cachedArt = scaled;
                     }
@@ -938,6 +975,9 @@ namespace YamahaFlyout
             _volumeThrottleTimer.Dispose();
             _slideAnimTimer.Stop();
             _slideAnimTimer.Dispose();
+            _idleTrimTimer.Stop();
+            _idleTrimTimer.Dispose();
+            _winMedia.ReleaseIdleResources();
             DisposeAlbumArt();
             _mediaCard.Dispose();
             _controlCard.Dispose();
@@ -1072,6 +1112,12 @@ namespace YamahaFlyout
                 : RectangleF.Empty;
 
             return changed;
+        }
+
+        protected override void OnDpiScaleChanged()
+        {
+            CreateFonts();
+            Invalidate();
         }
 
         protected override void OnSystemThemeChanged()
@@ -1511,6 +1557,12 @@ namespace YamahaFlyout
             _rcGearBtn = new RectangleF(w - Sf(42), Sf(176), Sf(34), Sf(30));
         }
 
+        protected override void OnDpiScaleChanged()
+        {
+            CreateFonts();
+            Invalidate();
+        }
+
         protected override void OnSystemThemeChanged()
         {
             _ctrl.RefreshSystemTheme();
@@ -1679,27 +1731,55 @@ namespace YamahaFlyout
                 FillRounded(g, new RectangleF(trackX, trackY, fillW, trackH), trackH / 2f, activeColor);
             }
 
-            // WinUI 3 thumb ring + dynamic inner dot
-            float thumbX = trackX + fillW - halfThumb;
-            float thumbY = hitRect.Y + (hitRect.Height - thumbD) / 2f;
-
-            using (var shadow = new SolidBrush(Color.FromArgb(65, 0, 0, 0)))
-            {
-                g.FillEllipse(shadow, thumbX, thumbY + Sf(1), thumbD, thumbD);
-            }
-            using (var outer = new SolidBrush(Theme.SliderThumbOuter))
-            using (var pen = new Pen(Theme.SliderThumbBorder, 1f))
-            {
-                g.FillEllipse(outer, thumbX, thumbY, thumbD, thumbD);
-                g.DrawEllipse(pen, thumbX, thumbY, thumbD, thumbD);
-            }
-
+            // 4x supersampled WinUI 3 circular slider thumb for silky-smooth edges at 96 DPI
+            int boxSz = (int)Math.Ceiling(thumbD + Sf(4));
+            int ss = 4;
+            int hiSz = boxSz * ss;
+            float thumbCenterX = trackX + fillW;
+            float thumbCenterY = hitRect.Y + hitRect.Height / 2f;
             float innerD = Sf(_isSliderDragging ? 8f : (_hoverId == 4 ? 12.5f : 10f));
-            float innerX = thumbX + (thumbD - innerD) / 2f;
-            float innerY = thumbY + (thumbD - innerD) / 2f;
-            using (var inner = new SolidBrush(activeColor))
+
+            using (var hiBmp = new Bitmap(hiSz, hiSz, PixelFormat.Format32bppPArgb))
             {
-                g.FillEllipse(inner, innerX, innerY, innerD, innerD);
+                using (var hg = Graphics.FromImage(hiBmp))
+                {
+                    hg.SmoothingMode = SmoothingMode.HighQuality;
+                    hg.CompositingQuality = CompositingQuality.HighQuality;
+                    hg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    hg.Clear(Color.Transparent);
+
+                    float hc = hiSz / 2f;
+                    float hThumbD = thumbD * ss;
+                    float hInnerD = innerD * ss;
+
+                    using (var shadow = new SolidBrush(Color.FromArgb(65, 0, 0, 0)))
+                    {
+                        hg.FillEllipse(shadow, hc - hThumbD / 2f, hc - hThumbD / 2f + Sf(1) * ss, hThumbD, hThumbD);
+                    }
+                    using (var outer = new SolidBrush(Theme.SliderThumbOuter))
+                    using (var pen = new Pen(Theme.SliderThumbBorder, ss))
+                    {
+                        hg.FillEllipse(outer, hc - hThumbD / 2f, hc - hThumbD / 2f, hThumbD, hThumbD);
+                        hg.DrawEllipse(pen, hc - hThumbD / 2f, hc - hThumbD / 2f, hThumbD, hThumbD);
+                    }
+                    using (var inner = new SolidBrush(activeColor))
+                    {
+                        hg.FillEllipse(inner, hc - hInnerD / 2f, hc - hInnerD / 2f, hInnerD, hInnerD);
+                    }
+                }
+
+                GraphicsState gs = g.Save();
+                using (var ia = new ImageAttributes())
+                {
+                    ia.SetWrapMode(WrapMode.TileFlipXY);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    int dx = (int)Math.Round(thumbCenterX - boxSz / 2f);
+                    int dy = (int)Math.Round(thumbCenterY - boxSz / 2f);
+                    g.DrawImage(hiBmp, new Rectangle(dx, dy, boxSz, boxSz), 0, 0, hiSz, hiSz, GraphicsUnit.Pixel, ia);
+                }
+                g.Restore(gs);
             }
         }
 

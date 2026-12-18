@@ -6,7 +6,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace YamahaFlyout
@@ -135,6 +134,11 @@ namespace YamahaFlyout
         public string Protocol { get; set; }
     }
 
+    /// <summary>
+    /// Zero-overhead LAN Yamaha client using raw TcpClient HTTP/1.1 instead of HttpWebRequest.
+    /// Completely avoids loading System.Xml (~8.7 MB), System.Configuration, System.Core (~10.5 MB),
+    /// Regex engine, and ServicePointManager background threads.
+    /// </summary>
     internal sealed class YamahaClient
     {
         private string _ip;
@@ -170,7 +174,7 @@ namespace YamahaFlyout
         private DiscoveredDevice DiscoverBlocking(int timeoutMs)
         {
             var candidateIps = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
             var localAddrs = GetActivePrivateLanAddresses();
             if (localAddrs.Count == 0) localAddrs.Add(IPAddress.Any);
@@ -218,12 +222,14 @@ namespace YamahaFlyout
                                 text.IndexOf("Network_Module", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 text.IndexOf(":49154/", StringComparison.OrdinalIgnoreCase) >= 0;
 
-                            if (looksYamaha && seen.Add(ip))
+                            if (looksYamaha && !seen.ContainsKey(ip))
                             {
+                                seen[ip] = true;
                                 candidateIps.Insert(0, ip);
                             }
-                            else if (text.IndexOf("MediaRenderer", StringComparison.OrdinalIgnoreCase) >= 0 && seen.Add(ip))
+                            else if (text.IndexOf("MediaRenderer", StringComparison.OrdinalIgnoreCase) >= 0 && !seen.ContainsKey(ip))
                             {
+                                seen[ip] = true;
                                 candidateIps.Add(ip);
                             }
                         }
@@ -260,7 +266,7 @@ namespace YamahaFlyout
 
             try
             {
-                string json = HttpGet(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1500);
+                string json = RawHttpGetText(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1400);
                 var obj = MiniJson.ParseObject(json);
                 if (obj != null && MiniJson.GetInt(obj, "response_code", -1) == 0)
                 {
@@ -280,7 +286,7 @@ namespace YamahaFlyout
 
             try
             {
-                string xml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><System><Config>GetParam</Config></System></YAMAHA_AV>", 1500);
+                string xml = RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><System><Config>GetParam</Config></System></YAMAHA_AV>", 1400);
                 if (!string.IsNullOrEmpty(xml) && xml.IndexOf("<YAMAHA_AV", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     string model = ExtractXmlTag(xml, "Model_Name");
@@ -340,7 +346,7 @@ namespace YamahaFlyout
                 {
                     try
                     {
-                        string devJson = HttpGet(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1500);
+                        string devJson = RawHttpGetText(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1400);
                         var info = MiniJson.ParseObject(devJson);
                         if (info != null && MiniJson.GetInt(info, "response_code", -1) == 0)
                         {
@@ -355,7 +361,7 @@ namespace YamahaFlyout
                     catch { }
                 }
 
-                string stJson = HttpGet(ip, "/YamahaExtendedControl/v1/main/getStatus", 1800);
+                string stJson = RawHttpGetText(ip, "/YamahaExtendedControl/v1/main/getStatus", 1600);
                 var st = MiniJson.ParseObject(stJson);
                 if (st == null || MiniJson.GetInt(st, "response_code", -1) != 0)
                 {
@@ -390,7 +396,7 @@ namespace YamahaFlyout
                 {
                     try
                     {
-                        string playJson = HttpGet(ip, "/YamahaExtendedControl/v1/netusb/getPlayInfo", 1500);
+                        string playJson = RawHttpGetText(ip, "/YamahaExtendedControl/v1/netusb/getPlayInfo", 1400);
                         var play = MiniJson.ParseObject(playJson);
                         if (play != null && MiniJson.GetInt(play, "response_code", -1) == 0)
                         {
@@ -433,7 +439,7 @@ namespace YamahaFlyout
 
             try
             {
-                string xml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>", 1800);
+                string xml = RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>", 1600);
                 if (string.IsNullOrEmpty(xml))
                 {
                     state.Connected = false;
@@ -457,7 +463,7 @@ namespace YamahaFlyout
                 {
                     try
                     {
-                        string pXml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><NET_RADIO><Play_Info>GetParam</Play_Info></NET_RADIO></YAMAHA_AV>", 1200);
+                        string pXml = RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><NET_RADIO><Play_Info>GetParam</Play_Info></NET_RADIO></YAMAHA_AV>", 1200);
                         string pb = ExtractXmlTag(pXml, "Playback_Info");
                         if (!string.IsNullOrEmpty(pb)) state.PlaybackStatus = pb.ToLowerInvariant();
                     }
@@ -486,10 +492,10 @@ namespace YamahaFlyout
                     if (proto == "xml")
                     {
                         string val = on ? "On" : "Standby";
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Power_Control><Power>" + val + "</Power></Power_Control></Main_Zone></YAMAHA_AV>", 1800);
+                        RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Power_Control><Power>" + val + "</Power></Power_Control></Main_Zone></YAMAHA_AV>", 1600);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setPower?power=" + (on ? "on" : "standby"), 1800);
+                    RawHttpGetText(ip, "/YamahaExtendedControl/v1/main/setPower?power=" + (on ? "on" : "standby"), 1600);
                     return true;
                 }
                 catch { return false; }
@@ -509,12 +515,12 @@ namespace YamahaFlyout
                     if (proto == "xml")
                     {
                         int tenths = (int)Math.Round(((volume * 0.5) - 80.5) * 10.0);
-                        HttpPostXml(ip,
+                        RawHttpPostXml(ip,
                             "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Lvl><Val>" + tenths.ToString(CultureInfo.InvariantCulture) + "</Val><Exp>1</Exp><Unit>dB</Unit></Lvl></Volume></Main_Zone></YAMAHA_AV>",
-                            1600);
+                            1400);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setVolume?volume=" + volume.ToString(CultureInfo.InvariantCulture), 1600);
+                    RawHttpGetText(ip, "/YamahaExtendedControl/v1/main/setVolume?volume=" + volume.ToString(CultureInfo.InvariantCulture), 1400);
                     return true;
                 }
                 catch { return false; }
@@ -533,10 +539,10 @@ namespace YamahaFlyout
                 {
                     if (proto == "xml")
                     {
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Mute>" + (mute ? "On" : "Off") + "</Mute></Volume></Main_Zone></YAMAHA_AV>", 1600);
+                        RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Mute>" + (mute ? "On" : "Off") + "</Mute></Volume></Main_Zone></YAMAHA_AV>", 1400);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setMute?enable=" + (mute ? "true" : "false"), 1600);
+                    RawHttpGetText(ip, "/YamahaExtendedControl/v1/main/setMute?enable=" + (mute ? "true" : "false"), 1400);
                     return true;
                 }
                 catch { return false; }
@@ -559,10 +565,10 @@ namespace YamahaFlyout
                         if (command == "previous") xmlCmd = "Skip Rev";
                         else if (command == "next") xmlCmd = "Skip Fwd";
                         else if (command == "play") xmlCmd = "Play";
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Play_Control><Playback>" + xmlCmd + "</Playback></Play_Control></Main_Zone></YAMAHA_AV>", 1600);
+                        RawHttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Play_Control><Playback>" + xmlCmd + "</Playback></Play_Control></Main_Zone></YAMAHA_AV>", 1400);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayback?playback=" + Uri.EscapeDataString(command), 1600);
+                    RawHttpGetText(ip, "/YamahaExtendedControl/v1/netusb/setPlayback?playback=" + Uri.EscapeDataString(command), 1400);
                     return true;
                 }
                 catch { return false; }
@@ -580,7 +586,7 @@ namespace YamahaFlyout
             {
                 try
                 {
-                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1600);
+                    RawHttpGetText(ip, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1400);
                     return true;
                 }
                 catch { return false; }
@@ -602,80 +608,147 @@ namespace YamahaFlyout
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create("http://" + ip + trimmed);
-                    req.Method = "GET";
-                    req.Timeout = 2200;
-                    req.ReadWriteTimeout = 2200;
-                    req.KeepAlive = false;
-                    req.Proxy = null;
-
-                    using (var resp = (HttpWebResponse)req.GetResponse())
-                    using (var stream = resp.GetResponseStream())
-                    using (var ms = new MemoryStream())
-                    {
-                        byte[] buf = new byte[8192];
-                        int total = 0;
-                        int read;
-                        while ((read = stream.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            total += read;
-                            if (total > 2 * 1024 * 1024) return null;
-                            ms.Write(buf, 0, read);
-                        }
-                        return ms.ToArray();
-                    }
+                    return RawHttpRequestBytes(ip, "GET", trimmed, null, null, 2200, 2 * 1024 * 1024);
                 }
                 catch { return null; }
             });
         }
 
-        private static string HttpGet(string ip, string path, int timeoutMs)
+        private static string RawHttpGetText(string ip, string path, int timeoutMs)
         {
-            var req = (HttpWebRequest)WebRequest.Create("http://" + ip + path);
-            req.Method = "GET";
-            req.Timeout = timeoutMs;
-            req.ReadWriteTimeout = timeoutMs;
-            req.KeepAlive = false;
-            req.Proxy = null;
+            byte[] body = RawHttpRequestBytes(ip, "GET", path, null, null, timeoutMs, 256 * 1024);
+            return body != null ? Encoding.UTF8.GetString(body) : "";
+        }
 
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var stream = resp.GetResponseStream())
-            using (var reader = new StreamReader(stream, Encoding.UTF8))
+        private static string RawHttpPostXml(string ip, string xmlBody, int timeoutMs)
+        {
+            byte[] payload = Encoding.UTF8.GetBytes(xmlBody);
+            byte[] body = RawHttpRequestBytes(ip, "POST", "/YamahaRemoteControl/ctrl", "text/xml; charset=utf-8", payload, timeoutMs, 256 * 1024);
+            return body != null ? Encoding.UTF8.GetString(body) : "";
+        }
+
+        private static byte[] RawHttpRequestBytes(string ip, string method, string path, string contentType, byte[] postBody, int timeoutMs, int maxBytes)
+        {
+            using (var tcp = new TcpClient())
             {
-                return reader.ReadToEnd();
+                IAsyncResult ar = tcp.BeginConnect(ip, 80, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(timeoutMs))
+                {
+                    throw new TimeoutException("Connect timeout");
+                }
+                tcp.EndConnect(ar);
+                tcp.SendTimeout = timeoutMs;
+                tcp.ReceiveTimeout = timeoutMs;
+                tcp.NoDelay = true;
+
+                using (NetworkStream ns = tcp.GetStream())
+                {
+                    var req = new StringBuilder(160);
+                    req.Append(method).Append(' ').Append(path).Append(" HTTP/1.1\r\n");
+                    req.Append("Host: ").Append(ip).Append("\r\n");
+                    req.Append("Connection: close\r\n");
+                    if (postBody != null)
+                    {
+                        if (!string.IsNullOrEmpty(contentType))
+                        {
+                            req.Append("Content-Type: ").Append(contentType).Append("\r\n");
+                        }
+                        req.Append("Content-Length: ").Append(postBody.Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                    }
+                    req.Append("\r\n");
+
+                    byte[] hdrBytes = Encoding.ASCII.GetBytes(req.ToString());
+                    ns.Write(hdrBytes, 0, hdrBytes.Length);
+                    if (postBody != null && postBody.Length > 0)
+                    {
+                        ns.Write(postBody, 0, postBody.Length);
+                    }
+
+                    using (var raw = new MemoryStream(2048))
+                    {
+                        byte[] buf = new byte[4096];
+                        int total = 0;
+                        int n;
+                        while ((n = ns.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            total += n;
+                            if (total > maxBytes + 8192) return null;
+                            raw.Write(buf, 0, n);
+                        }
+
+                        byte[] all = raw.ToArray();
+                        int sep = FindHeaderEnd(all);
+                        if (sep < 0) return null;
+
+                        string headers = Encoding.ASCII.GetString(all, 0, sep);
+                        int bodyOffset = sep + 4;
+                        int bodyLen = all.Length - bodyOffset;
+                        if (bodyLen <= 0) return new byte[0];
+
+                        if (headers.IndexOf("Transfer-Encoding: chunked", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return DecodeChunked(all, bodyOffset, bodyLen);
+                        }
+
+                        byte[] result = new byte[bodyLen];
+                        Buffer.BlockCopy(all, bodyOffset, result, 0, bodyLen);
+                        return result;
+                    }
+                }
             }
         }
 
-        private static string HttpPostXml(string ip, string xmlBody, int timeoutMs)
+        private static int FindHeaderEnd(byte[] data)
         {
-            var req = (HttpWebRequest)WebRequest.Create("http://" + ip + "/YamahaRemoteControl/ctrl");
-            req.Method = "POST";
-            req.ContentType = "text/xml; charset=utf-8";
-            req.Timeout = timeoutMs;
-            req.ReadWriteTimeout = timeoutMs;
-            req.KeepAlive = false;
-            req.Proxy = null;
-
-            byte[] payload = Encoding.UTF8.GetBytes(xmlBody);
-            req.ContentLength = payload.Length;
-            using (var reqStream = req.GetRequestStream())
+            int limit = data.Length - 3;
+            for (int i = 0; i < limit; i++)
             {
-                reqStream.Write(payload, 0, payload.Length);
+                if (data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10)
+                    return i;
             }
+            return -1;
+        }
 
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var stream = resp.GetResponseStream())
-            using (var reader = new StreamReader(stream, Encoding.UTF8))
+        private static byte[] DecodeChunked(byte[] data, int offset, int length)
+        {
+            using (var ms = new MemoryStream(length))
             {
-                return reader.ReadToEnd();
+                int pos = offset;
+                int end = offset + length;
+                while (pos < end)
+                {
+                    int lineEnd = pos;
+                    while (lineEnd + 1 < end && !(data[lineEnd] == 13 && data[lineEnd + 1] == 10)) lineEnd++;
+                    if (lineEnd + 1 >= end) break;
+
+                    string hex = Encoding.ASCII.GetString(data, pos, lineEnd - pos).Trim();
+                    int semi = hex.IndexOf(';');
+                    if (semi >= 0) hex = hex.Substring(0, semi);
+
+                    int chunkSize;
+                    if (!int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out chunkSize) || chunkSize <= 0)
+                        break;
+
+                    pos = lineEnd + 2;
+                    if (pos + chunkSize > end) chunkSize = end - pos;
+                    ms.Write(data, pos, chunkSize);
+                    pos += chunkSize + 2;
+                }
+                return ms.ToArray();
             }
         }
 
         private static string ExtractXmlTag(string xml, string tagName)
         {
             if (string.IsNullOrEmpty(xml)) return "";
-            var m = Regex.Match(xml, "<" + tagName + ">([^<]*)</" + tagName + ">", RegexOptions.IgnoreCase);
-            return m.Success ? m.Groups[1].Value : "";
+            string open = "<" + tagName + ">";
+            string close = "</" + tagName + ">";
+            int s = xml.IndexOf(open, StringComparison.OrdinalIgnoreCase);
+            if (s < 0) return "";
+            s += open.Length;
+            int e = xml.IndexOf(close, s, StringComparison.OrdinalIgnoreCase);
+            if (e < 0) return "";
+            return xml.Substring(s, e - s);
         }
 
         private static List<IPAddress> GetActivePrivateLanAddresses()

@@ -26,7 +26,6 @@ $winMetaDir = Join-Path $env:SystemRoot 'System32\WinMetadata'
 
 $refs = @(
     (Join-Path $fwDir 'System.dll'),
-    (Join-Path $fwDir 'System.Core.dll'),
     (Join-Path $fwDir 'System.Drawing.dll'),
     (Join-Path $fwDir 'System.Runtime.dll'),
     (Join-Path $fwDir 'System.Windows.Forms.dll'),
