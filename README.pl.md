@@ -1,0 +1,73 @@
+# Yamaha Flyout
+
+> [English documentation (README.md)](README.md)
+
+Lekka, natywna aplikacja dla **Windows 11**, wyglądająca jak wbudowany panel szybkich ustawień / głośności systemu Windows, służąca do sterowania sieciowym amplitunerem Yamaha MusicCast.
+
+Wykorzystuje natywny efekt **DWM Acrylic**, automatycznie dopasowuje się do motywu **Ciemny / Jasny** oraz systemowego **koloru akcentu Windows**, używa ikon **Segoe Fluent Icons** i przypina windowsową ikonę trzech kamertonów Yamahy bezpośrednio na pasku zadań — **obok strzałki `^`**, a nie pod nią.
+
+---
+
+## Funkcje (bez zbędnych dodatków)
+
+Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
+
+- **Włączanie / Czuwanie** — przycisk zasilania w stylu Windows 11 z podświetleniem w kolorze akcentu systemu.
+- **Pauzowanie / Wznawianie** — sterowanie odtwarzaniem (`Play / Pause`) ze źródeł MusicCast / Spotify / Bluetooth / AirPlay / USB wraz z nazwą utworu.
+- **Przewijanie** — krótkie kliknięcie `⏮` / `⏭` przełącza utwory, **przytrzymanie** przewija w tył/przód, a pasek postępu (gdy źródło podaje czas trwania) pozwala przeskakiwać w czasie.
+- **Zmiana głośności i wyciszanie** — natywny suwak głośności w stylu WinUI 3 (z obsługą rolki myszy i odczytem w dB) oraz dynamiczna ikona głośnika do wyciszania.
+
+### Integracja z Windows 11
+
+- **Widoczna od razu obok strzałki `^`** — przy pierwszym uruchomieniu automatycznie promuje swoją ikonę w zasobniku Windows 11 bezpośrednio na pasek zadań (nie chowa się pod `^`).
+- **Windowsowe logo Yamahy** — ostra, monochromatyczna ikona trzech skrzyżowanych kamertonów w stylu ikon systemowych Windows 11 (automatycznie dostosowuje się do jasnego/ciemnego paska i przyciemnia się w trybie czuwania) oraz ikona aplikacji w stylu Windows 11 Fluent.
+- **Zero zależności** — pojedynczy natywny plik `.exe` (~60 KB), bez Node.js i bez Electrona.
+- **Automatyczne wykrywanie w sieci (SSDP)** — automatycznie odnajduje amplituner Yamaha w sieci lokalnej (obsługuje **MusicCast YXC JSON** m.in. `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, a także starsze amplitunery przez **HTTP XML**).
+
+---
+
+## Szybki start
+
+1. Pobierz `YamahaFlyout.exe` z zakładki **Releases** lub zbuduj samodzielnie przez `build.bat`.
+2. Uruchom **`YamahaFlyout.exe`**.
+3. Ikona Yamahy pojawi się automatycznie na pasku zadań obok strzałki `^`.
+4. **Lewy klik** otwiera panel sterowania; **prawy klik** otwiera szybkie menu (*Włącz/Czuwanie*, *Wycisz*, *Wykryj w sieci*, *Ustaw IP ręcznie*, *Przypnij obok strzałki*, *Autostart z Windows*, *Zakończ*).
+
+### Skróty (gdy panel jest otwarty)
+
+| Skrót | Działanie |
+| --- | --- |
+| `Rolka myszy` / `↑` `↓` | Głośność `+1 dB` / `-1 dB` |
+| `M` | Wycisz / Odcisz |
+| `Spacja` | Odtwórz / Pauza |
+| `←` / `→` | Poprzedni / Następny utwór |
+| `Przytrzymaj ⏮ / ⏭` | Szybkie cofanie / przewijanie |
+| `P` | Włącz / Czuwanie |
+| `Esc` | Zamknij panel |
+
+---
+
+## Kompilacja ze źródeł
+
+Nie wymaga instalacji Visual Studio ani .NET SDK — wystarczy wbudowany w Windows kompilator C#:
+
+```bat
+build.bat
+```
+
+Gotowy plik powstanie w `dist\YamahaFlyout.exe`. Możesz też użyć `.NET 8 SDK`:
+
+```powershell
+dotnet build YamahaFlyout.csproj -c Release
+```
+
+---
+
+## Prywatność i bezpieczeństwo
+
+- Aplikacja działa **wyłącznie w lokalnej sieci LAN** (tylko prywatne adresy IPv4 RFC 1918, bez telemetrii i bez połączeń z internetem).
+- Konfiguracja zapisywana jest w `%APPDATA%\YamahaFlyout\config.json` (poza folderem repozytorium).
+
+## Licencja i zastrzeżenia
+
+Projekt jest niezależnym oprogramowaniem open-source i **nie jest** powiązany z firmą Yamaha Corporation ani Microsoft Corporation. Udostępniany na licencji [MIT](LICENSE).

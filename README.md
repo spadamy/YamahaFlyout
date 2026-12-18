@@ -1,0 +1,95 @@
+# Yamaha Flyout
+
+> [Polska wersja dokumentacji (README.pl.md)](README.pl.md)
+
+A lightweight, native **Windows 11 Quick-Settings-style taskbar flyout** for controlling network-connected Yamaha MusicCast AV receivers, stereo amplifiers, soundbars, and speakers.
+
+Designed to feel like a built-in part of Windows 11: real DWM Acrylic translucency, live Windows Dark/Light mode and Accent Color matching, crisp **Segoe Fluent Icons**, and a monochrome Windows-style Yamaha tuning forks icon pinned directly on your taskbar next to the `^` chevron.
+
+---
+
+## Features (Focused & Clutter-Free)
+
+Strictly limited to everyday essentials:
+
+- **Power** — Turn receiver ON or switch to Standby with an accent-highlighted Fluent toggle.
+- **Play / Pause** — Control playback on MusicCast / Net-USB / Spotify Connect / Bluetooth / AirPlay sources with live track metadata.
+- **Previous / Next & Seeking** — Click `⏮` / `⏭` to skip tracks, **press and hold** to fast-rewind / fast-forward, or click the progress bar to seek when duration is reported.
+- **Volume & Mute** — Authentic Windows 11 Fluent slider (with hover/press thumb animation, mouse-wheel adjustment, and live dB / numeric readout) + dynamic speaker mute toggle.
+
+### Windows 11 Integration
+
+- **Pinned on the Taskbar** — Automatically promotes its tray icon next to the `^` overflow chevron on Windows 11 (instead of hiding inside `^`).
+- **Windows-Style Yamaha Logo** — Crisp DPI-aware monochrome three-tuning-forks glyph in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + Windows 11 Fluent app icon.
+- **Zero Dependencies** — Pure native C# / WPF (~60 KB executable). No Electron, no Node.js, no external NuGet packages.
+- **Automatic LAN Discovery (SSDP)** — Finds your Yamaha receiver automatically on your local network (supports **MusicCast YXC JSON** for 2015+ models like `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, `WXA-50`, plus legacy **Yamaha HTTP XML** fallback for 2010–2015 receivers).
+
+---
+
+## Quick Start
+
+1. Download `YamahaFlyout.exe` from **Releases** (or build it yourself in 2 seconds — see below).
+2. Run **`YamahaFlyout.exe`**.
+3. The Yamaha tuning forks icon appears directly on your taskbar next to `^`.
+4. **Left-click** the icon to open the flyout; **Right-click** for quick actions (*Power*, *Mute*, *Discover on LAN*, *Set IP manually*, *Pin next to chevron*, *Start with Windows*, *Exit*).
+
+### Keyboard & Mouse Shortcuts (while flyout is open)
+
+| Input | Action |
+| --- | --- |
+| `Mouse Wheel` / `↑` `↓` | Volume `+1 dB` / `-1 dB` |
+| `M` | Mute / Unmute |
+| `Space` | Play / Pause |
+| `←` / `→` | Previous / Next track |
+| `Hold ⏮ / ⏭` | Fast reverse / Fast forward |
+| `P` | Power ON / Standby |
+| `Esc` | Close flyout |
+
+---
+
+## Building from Source
+
+### Option 1 — Zero-SDK Build (Built-in Windows Compiler)
+
+No Visual Studio or .NET SDK required on Windows 10 / 11:
+
+```bat
+build.bat
+```
+
+or via PowerShell:
+
+```powershell
+.\build.ps1
+```
+
+This compiles `src\*.cs` using the built-in Windows .NET Framework `csc.exe` and outputs `dist\YamahaFlyout.exe`.
+
+### Option 2 — .NET 8 SDK
+
+```powershell
+dotnet build YamahaFlyout.csproj -c Release
+```
+
+### Regenerating `assets/icon.ico`
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\generate-icon.ps1
+```
+
+---
+
+## Privacy & Security
+
+- **100% Local LAN only** — Communicates exclusively with private RFC 1918 LAN IPv4 addresses (`192.168.x.x`, `10.x.x.x`, `172.16.x.x–172.31.x.x`), skipping VPN / virtual adapters during SSDP discovery.
+- **Zero telemetry or cloud requests** — Never connects to external servers.
+- **Clean configuration storage** — User settings (remembered LAN IP and model name) are saved in `%APPDATA%\YamahaFlyout\config.json`, keeping the repository clean of personal data.
+- **Windows SmartScreen** — Unsigned open-source binaries may trigger a SmartScreen warning on first run; you can verify SHA-256 checksums from Releases or compile directly from source with `build.bat`.
+
+---
+
+## Disclaimer & License
+
+This is an independent, unofficial open-source project and is **not** affiliated with, endorsed by, or sponsored by Yamaha Corporation or Microsoft Corporation. *Yamaha*, *MusicCast*, and *Windows* are trademarks of their respective owners and are referenced solely to describe compatibility.
+
+Licensed under the [MIT License](LICENSE).

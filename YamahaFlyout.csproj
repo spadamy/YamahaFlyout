@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ApplicationManifest>src\app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('assets\icon.ico')">assets\icon.ico</ApplicationIcon>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Optimize>true</Optimize>
+    <PublishSingleFile>true</PublishSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\AssemblyInfo.cs" />
+    <Compile Include="src\NativeMethods.cs" />
+    <Compile Include="src\AppConfig.cs" />
+    <Compile Include="src\YamahaLogo.cs" />
+    <Compile Include="src\YamahaClient.cs" />
+    <Compile Include="src\WindowsTheme.cs" />
+    <Compile Include="src\FlyoutWindow.cs" />
+    <Compile Include="src\TrayController.cs" />
+    <Compile Include="src\Program.cs" />
+  </ItemGroup>
+</Project>

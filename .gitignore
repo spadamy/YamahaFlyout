@@ -1,0 +1,24 @@
+# Build outputs
+dist/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.sha256
+
+# Local user settings (stored in %APPDATA%\YamahaFlyout by default)
+config.json
+
+# Visual Studio / IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln.docstates
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to **Yamaha Flyout** will be documented in this file.
+
+## [1.0.0] - 2026-12-18
+
+### Added
+- Native Windows 11 Acrylic flyout UI with automatic Dark/Light mode and live Accent Color matching (`AccentPalette`).
+- Strictly focused 4-function controls: Power (ON/Standby), Play/Pause, Previous/Next/Seek, and WinUI-3-style Volume slider with Mute and mouse-wheel support.
+- Windows-style monochrome Yamaha three-tuning-forks system tray icon + multi-size Windows 11 Fluent `.ico`.
+- Automatic Windows 11 taskbar tray promotion (`IsPromoted = 1`) so the icon appears directly next to the `^` chevron.
+- Zero-config SSDP LAN auto-discovery for Yamaha MusicCast (YXC JSON) with legacy Yamaha HTTP XML fallback.
+- Zero-dependency build via built-in Windows `csc.exe` (`build.bat` / `build.ps1`) plus `.NET 8` `.csproj` and GitHub Actions CI workflow.
