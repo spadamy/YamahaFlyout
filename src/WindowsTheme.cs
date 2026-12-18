@@ -41,7 +41,8 @@ namespace YamahaFlyout
 
         static WindowsTheme()
         {
-            UiFontName = ResolveInstalledFont("Segoe UI Variable Text", "Segoe UI");
+            // Use static hinted Segoe UI (GDI/ClearType renders Segoe UI crisp; variable fonts lose weight hinting in GDI+)
+            UiFontName = "Segoe UI";
             IconFontName = ResolveInstalledFont("Segoe Fluent Icons", "Segoe MDL2 Assets");
         }
 
@@ -84,8 +85,8 @@ namespace YamahaFlyout
                 t.CardBorder = Color.FromArgb(30, 255, 255, 255);
 
                 t.TextPrimary = Color.FromArgb(255, 255, 255, 255);
-                t.TextSecondary = Color.FromArgb(204, 255, 255, 255);
-                t.TextMuted = Color.FromArgb(132, 255, 255, 255);
+                t.TextSecondary = Color.FromArgb(255, 206, 211, 218);
+                t.TextMuted = Color.FromArgb(255, 148, 154, 162);
 
                 t.SubtleHover = Color.FromArgb(28, 255, 255, 255);
                 t.SubtlePressed = Color.FromArgb(18, 255, 255, 255);
@@ -107,9 +108,9 @@ namespace YamahaFlyout
                 t.CardSurface = Color.FromArgb(150, 255, 255, 255);
                 t.CardBorder = Color.FromArgb(24, 0, 0, 0);
 
-                t.TextPrimary = Color.FromArgb(230, 0, 0, 0);
-                t.TextSecondary = Color.FromArgb(160, 0, 0, 0);
-                t.TextMuted = Color.FromArgb(105, 0, 0, 0);
+                t.TextPrimary = Color.FromArgb(255, 24, 24, 24);
+                t.TextSecondary = Color.FromArgb(255, 92, 96, 104);
+                t.TextMuted = Color.FromArgb(255, 128, 132, 140);
 
                 t.SubtleHover = Color.FromArgb(16, 0, 0, 0);
                 t.SubtlePressed = Color.FromArgb(10, 0, 0, 0);

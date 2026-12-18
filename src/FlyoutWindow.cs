@@ -21,6 +21,7 @@ namespace YamahaFlyout
         private IntPtr _hBitmap;
         private IntPtr _oldBitmap;
         private IntPtr _bitsPtr;
+        private IntPtr _hTheme;
         private int _dibW;
         private int _dibH;
 
@@ -51,6 +52,12 @@ namespace YamahaFlyout
         {
             base.OnHandleCreated(e);
             UpdateDpiScale();
+            if (_hTheme != IntPtr.Zero)
+            {
+                NativeMethods.CloseThemeData(_hTheme);
+                _hTheme = IntPtr.Zero;
+            }
+            _hTheme = NativeMethods.OpenThemeData(Handle, "Window");
             if (Theme != null)
             {
                 NativeMethods.ApplyWindows11FlyoutBackdrop(Handle, Theme.IsDark);
@@ -173,14 +180,18 @@ namespace YamahaFlyout
                             // Alpha = 1 lets native Windows 11 frosted Acrylic shine through cleanly while keeping hit-testing active
                             g.Clear(Color.FromArgb(1, 0, 0, 0));
                             g.SmoothingMode = SmoothingMode.AntiAlias;
-                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                            g.PixelOffsetMode = PixelOffsetMode.Default;
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                             if (Theme != null)
                             {
                                 OnRenderCard(g, w, h);
                             }
+                        }
+
+                        if (Theme != null && _hTheme != IntPtr.Zero)
+                        {
+                            OnRenderGlassText(_hTheme, _memDc, w, h);
                         }
 
                         NativeMethods.BitBlt(hdc, 0, 0, w, h, _memDc, 0, 0, NativeMethods.SRCCOPY);
@@ -204,6 +215,26 @@ namespace YamahaFlyout
         protected virtual void OnSystemThemeChanged() { }
 
         protected abstract void OnRenderCard(Graphics g, int w, int h);
+
+        protected virtual void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h) { }
+
+        protected static NativeMethods.RECT ToRect(RectangleF r)
+        {
+            return new NativeMethods.RECT(
+                (int)Math.Round(r.Left),
+                (int)Math.Round(r.Top),
+                (int)Math.Round(r.Right),
+                (int)Math.Round(r.Bottom));
+        }
+
+        protected static void DeleteFontSafe(ref IntPtr hFont)
+        {
+            if (hFont != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(hFont);
+                hFont = IntPtr.Zero;
+            }
+        }
 
         protected static GraphicsPath MakeRoundedRect(RectangleF r, float radius)
         {
@@ -249,20 +280,14 @@ namespace YamahaFlyout
             }
         }
 
-        protected static void DrawCenteredGlyph(Graphics g, string glyph, Font font, Color color, RectangleF rect)
-        {
-            using (var brush = new SolidBrush(color))
-            using (var sf = new StringFormat(StringFormatFlags.NoClip))
-            {
-                sf.Alignment = StringAlignment.Center;
-                sf.LineAlignment = StringAlignment.Center;
-                g.DrawString(glyph, font, brush, rect, sf);
-            }
-        }
-
         protected override void Dispose(bool disposing)
         {
             ReleaseSurfaceBuffer();
+            if (_hTheme != IntPtr.Zero)
+            {
+                NativeMethods.CloseThemeData(_hTheme);
+                _hTheme = IntPtr.Zero;
+            }
             base.Dispose(disposing);
         }
     }
@@ -790,12 +815,12 @@ namespace YamahaFlyout
     {
         private readonly FlyoutController _ctrl;
 
-        private Font _fontSource;
-        private Font _fontTitle;
-        private Font _fontArtist;
-        private Font _fontTime;
-        private Font _fontIconSkip;
-        private Font _fontIconPlay;
+        private IntPtr _hfSource;
+        private IntPtr _hfTitle;
+        private IntPtr _hfArtist;
+        private IntPtr _hfTime;
+        private IntPtr _hfIconSkip;
+        private IntPtr _hfIconPlay;
 
         private RectangleF _rcPrev;
         private RectangleF _rcPlay;
@@ -843,22 +868,22 @@ namespace YamahaFlyout
         private void CreateFonts()
         {
             DisposeFonts();
-            _fontSource = new Font(WindowsTheme.UiFontName, 9.5f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontTitle = new Font(WindowsTheme.UiFontName, 11.2f, FontStyle.Bold, GraphicsUnit.Point);
-            _fontArtist = new Font(WindowsTheme.UiFontName, 9.4f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontTime = new Font(WindowsTheme.UiFontName, 8.0f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIconSkip = new Font(WindowsTheme.IconFontName, 12.0f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIconPlay = new Font(WindowsTheme.IconFontName, 13.5f, FontStyle.Regular, GraphicsUnit.Point);
+            _hfSource = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(13), NativeMethods.FW_NORMAL);
+            _hfTitle = NativeMethods.CreateCrispFont("Segoe UI Semibold", S(15), NativeMethods.FW_SEMIBOLD);
+            _hfArtist = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(13), NativeMethods.FW_NORMAL);
+            _hfTime = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(11), NativeMethods.FW_NORMAL);
+            _hfIconSkip = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(16), NativeMethods.FW_NORMAL);
+            _hfIconPlay = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(18), NativeMethods.FW_NORMAL);
         }
 
         private void DisposeFonts()
         {
-            if (_fontSource != null) _fontSource.Dispose();
-            if (_fontTitle != null) _fontTitle.Dispose();
-            if (_fontArtist != null) _fontArtist.Dispose();
-            if (_fontTime != null) _fontTime.Dispose();
-            if (_fontIconSkip != null) _fontIconSkip.Dispose();
-            if (_fontIconPlay != null) _fontIconPlay.Dispose();
+            DeleteFontSafe(ref _hfSource);
+            DeleteFontSafe(ref _hfTitle);
+            DeleteFontSafe(ref _hfArtist);
+            DeleteFontSafe(ref _hfTime);
+            DeleteFontSafe(ref _hfIconSkip);
+            DeleteFontSafe(ref _hfIconPlay);
         }
 
         public void ApplyTheme(WindowsTheme theme)
@@ -917,29 +942,86 @@ namespace YamahaFlyout
         protected override void OnRenderCard(Graphics g, int w, int h)
         {
             YamahaState st = _ctrl.CurrentState;
+            bool powerOn = st.Connected && st.IsPoweredOn;
+            Bitmap art = _ctrl.CachedArt;
+
+            // Row 1: Front-facing speaker logo
+            YamahaLogo.DrawFrontSpeaker(g, Sf(24), Sf(23), Sf(17), Theme.TextPrimary);
+
+            // Row 2: 64x64 rounded album art box
+            float artSize = Sf(64);
+            float artX = w - Sf(16) - artSize;
+            float artY = Sf(46);
+            var artRect = new RectangleF(artX, artY, artSize, artSize);
+            if (powerOn && art != null)
+            {
+                using (var clipPath = MakeRoundedRect(artRect, Sf(6)))
+                {
+                    GraphicsState gs = g.Save();
+                    g.SetClip(clipPath);
+                    g.DrawImage(art, artRect);
+                    g.Restore(gs);
+                }
+                FillAndStrokeRounded(g, artRect, Sf(6), Color.Transparent, Theme.CardBorder, 1f);
+            }
+            else
+            {
+                FillAndStrokeRounded(g, artRect, Sf(6), Theme.CardSurface, Theme.CardBorder, 1f);
+                YamahaLogo.DrawFrontSpeaker(g, artX + artSize / 2f, artY + artSize / 2f, Sf(30), Theme.TextMuted);
+            }
+
+            // Optional seek bar track & knob
+            if (!_rcSeekHit.IsEmpty)
+            {
+                int total = Math.Max(1, st.TotalTimeSec);
+                int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, st.PlayTimeSec));
+                float ratio = (float)cur / total;
+                float barY = Sf(125);
+                float barH = Sf(3);
+                float barX = Sf(16);
+                float barW = w - Sf(32);
+
+                FillRounded(g, new RectangleF(barX, barY, barW, barH), barH / 2f, Theme.SliderTrack);
+                if (ratio > 0)
+                {
+                    FillRounded(g, new RectangleF(barX, barY, barW * ratio, barH), barH / 2f, Theme.Accent);
+                }
+                if (_hoverId == 4 || _isSeekDragging)
+                {
+                    float d = Sf(11);
+                    float tx = barX + barW * ratio - d / 2f;
+                    float ty = barY + barH / 2f - d / 2f;
+                    using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, tx, ty, d, d);
+                }
+            }
+
+            // Row 3: Transport button hover highlights (glyphs rendered via ClearType DrawThemeTextEx below)
+            DrawTransportHover(g, _rcPrev, 1, powerOn);
+            DrawTransportHover(g, _rcPlay, 2, powerOn);
+            DrawTransportHover(g, _rcNext, 3, powerOn);
+        }
+
+        protected override void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h)
+        {
+            YamahaState st = _ctrl.CurrentState;
             bool connected = st.Connected;
             bool powerOn = connected && st.IsPoweredOn;
             bool isDiscovering = _ctrl.IsDiscovering;
-            Bitmap art = _ctrl.CachedArt;
 
             string model = string.IsNullOrEmpty(st.ModelName) ? "Yamaha" : st.ModelName;
             string fullName = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);
             string inp = st.FormatInputName();
 
-            // Row 1: Transparent-background front-facing speaker logo + source title
-            YamahaLogo.DrawFrontSpeaker(g, Sf(24), Sf(23), Sf(17), Theme.TextPrimary);
-
             string sourceText = (!connected || !powerOn || string.IsNullOrEmpty(inp))
                 ? fullName
                 : (fullName + " • " + inp);
 
-            using (var srcBrush = new SolidBrush(Theme.TextPrimary))
-            using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString(sourceText, _fontSource, srcBrush, new RectangleF(Sf(40), Sf(14), w - Sf(56), Sf(20)), sf);
-            }
+            const uint leftFlags = NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
+            const uint centerGlyphFlags = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOCLIP | NativeMethods.DT_NOPREFIX;
 
-            // Row 2: Title + Artist on left, 64x64 rounded album art on right
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfSource, sourceText, Theme.TextPrimary,
+                new NativeMethods.RECT(S(40), S(12), w - S(16), S(34)), leftFlags);
+
             string titleText;
             string subText;
             if (!connected)
@@ -963,86 +1045,37 @@ namespace YamahaFlyout
                 subText = FormatPlaybackStatus(st.PlaybackStatus);
             }
 
-            float artSize = Sf(64);
-            float artX = w - Sf(16) - artSize;
-            float artY = Sf(46);
-            float textMaxW = artX - Sf(16) - Sf(14);
+            int textRight = w - S(16) - S(64) - S(14);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfTitle, titleText, Theme.TextPrimary,
+                new NativeMethods.RECT(S(16), S(54), textRight, S(78)), leftFlags);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfArtist, subText,
+                (!connected && !isDiscovering) ? Theme.Accent : Theme.TextSecondary,
+                new NativeMethods.RECT(S(16), S(78), textRight, S(98)), leftFlags);
 
-            using (var titleBrush = new SolidBrush(Theme.TextPrimary))
-            using (var subBrush = new SolidBrush((!connected && !isDiscovering) ? Theme.Accent : Theme.TextSecondary))
-            using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString(titleText, _fontTitle, titleBrush, new RectangleF(Sf(16), Sf(54), textMaxW, Sf(24)), sf);
-                g.DrawString(subText, _fontArtist, subBrush, new RectangleF(Sf(16), Sf(79), textMaxW, Sf(20)), sf);
-            }
-
-            // 64x64 rounded album art box
-            var artRect = new RectangleF(artX, artY, artSize, artSize);
-            if (powerOn && art != null)
-            {
-                using (var clipPath = MakeRoundedRect(artRect, Sf(6)))
-                {
-                    GraphicsState gs = g.Save();
-                    g.SetClip(clipPath);
-                    g.DrawImage(art, artRect);
-                    g.Restore(gs);
-                }
-                FillAndStrokeRounded(g, artRect, Sf(6), Color.Transparent, Theme.CardBorder, 1f);
-            }
-            else
-            {
-                FillAndStrokeRounded(g, artRect, Sf(6), Theme.CardSurface, Theme.CardBorder, 1f);
-                YamahaLogo.DrawFrontSpeaker(g, artX + artSize / 2f, artY + artSize / 2f, Sf(30), Theme.TextMuted);
-            }
-
-            // Optional seek bar
             if (!_rcSeekHit.IsEmpty)
             {
                 int total = Math.Max(1, st.TotalTimeSec);
                 int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, st.PlayTimeSec));
-                float ratio = (float)cur / total;
-                float barY = Sf(125);
-                float barH = Sf(3);
-                float barX = Sf(16);
-                float barW = w - Sf(32);
-
-                FillRounded(g, new RectangleF(barX, barY, barW, barH), barH / 2f, Theme.SliderTrack);
-                if (ratio > 0)
-                {
-                    FillRounded(g, new RectangleF(barX, barY, barW * ratio, barH), barH / 2f, Theme.Accent);
-                }
-                if (_hoverId == 4 || _isSeekDragging)
-                {
-                    float d = Sf(11);
-                    float tx = barX + barW * ratio - d / 2f;
-                    float ty = barY + barH / 2f - d / 2f;
-                    using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, tx, ty, d, d);
-                }
-
-                using (var tb = new SolidBrush(Theme.TextMuted))
-                {
-                    g.DrawString(FormatTime(cur), _fontTime, tb, barX, Sf(133));
-                    using (var rsf = new StringFormat { Alignment = StringAlignment.Far })
-                    {
-                        g.DrawString(FormatTime(total), _fontTime, tb, new RectangleF(barX, Sf(133), barW, Sf(16)), rsf);
-                    }
-                }
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfTime, FormatTime(cur), Theme.TextMuted,
+                    new NativeMethods.RECT(S(16), S(132), w / 2, S(148)),
+                    NativeMethods.DT_LEFT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfTime, FormatTime(total), Theme.TextMuted,
+                    new NativeMethods.RECT(w / 2, S(132), w - S(16), S(148)),
+                    NativeMethods.DT_RIGHT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
             }
 
-            // Row 3: Centered solid white Segoe Fluent Icons transport buttons
-            DrawTransportButton(g, _rcPrev, "\uF8AC", _fontIconSkip, 1, powerOn);
-            DrawTransportButton(g, _rcPlay, st.IsPlaying ? "\uF8AE" : "\uF5B0", _fontIconPlay, 2, powerOn);
-            DrawTransportButton(g, _rcNext, "\uF8AD", _fontIconSkip, 3, powerOn);
+            Color iconFg = powerOn ? Theme.TextPrimary : Theme.TextMuted;
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconSkip, "\uF8AC", iconFg, ToRect(_rcPrev), centerGlyphFlags);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconPlay, st.IsPlaying ? "\uF8AE" : "\uF5B0", iconFg, ToRect(_rcPlay), centerGlyphFlags);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconSkip, "\uF8AD", iconFg, ToRect(_rcNext), centerGlyphFlags);
         }
 
-        private void DrawTransportButton(Graphics g, RectangleF rect, string glyph, Font font, int id, bool enabled)
+        private void DrawTransportHover(Graphics g, RectangleF rect, int id, bool enabled)
         {
             if (enabled && (_pressedId == id || _hoverId == id))
             {
                 FillRounded(g, rect, Sf(6), _pressedId == id ? Theme.SubtlePressed : Theme.SubtleHover);
             }
-            Color fg = enabled ? Theme.TextPrimary : Theme.TextMuted;
-            DrawCenteredGlyph(g, glyph, font, fg, rect);
         }
 
         private int HitTest(Point pt)
@@ -1202,12 +1235,12 @@ namespace YamahaFlyout
     {
         private readonly FlyoutController _ctrl;
 
-        private Font _fontCaption;
-        private Font _fontVolume;
-        private Font _fontFooter;
-        private Font _fontIconTile;
-        private Font _fontIconVol;
-        private Font _fontIconGear;
+        private IntPtr _hfCaption;
+        private IntPtr _hfVolume;
+        private IntPtr _hfFooter;
+        private IntPtr _hfIconTile;
+        private IntPtr _hfIconVol;
+        private IntPtr _hfIconGear;
 
         private RectangleF _rcPowerTile;
         private RectangleF _rcMuteTile;
@@ -1250,22 +1283,22 @@ namespace YamahaFlyout
         private void CreateFonts()
         {
             DisposeFonts();
-            _fontCaption = new Font(WindowsTheme.UiFontName, 9.0f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontVolume = new Font(WindowsTheme.UiFontName, 9.4f, FontStyle.Bold, GraphicsUnit.Point);
-            _fontFooter = new Font(WindowsTheme.UiFontName, 9.0f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIconTile = new Font(WindowsTheme.IconFontName, 13.5f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIconVol = new Font(WindowsTheme.IconFontName, 12.0f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIconGear = new Font(WindowsTheme.IconFontName, 10.5f, FontStyle.Regular, GraphicsUnit.Point);
+            _hfCaption = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(12), NativeMethods.FW_NORMAL);
+            _hfVolume = NativeMethods.CreateCrispFont("Segoe UI Semibold", S(13), NativeMethods.FW_SEMIBOLD);
+            _hfFooter = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(12), NativeMethods.FW_NORMAL);
+            _hfIconTile = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(18), NativeMethods.FW_NORMAL);
+            _hfIconVol = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(16), NativeMethods.FW_NORMAL);
+            _hfIconGear = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(15), NativeMethods.FW_NORMAL);
         }
 
         private void DisposeFonts()
         {
-            if (_fontCaption != null) _fontCaption.Dispose();
-            if (_fontVolume != null) _fontVolume.Dispose();
-            if (_fontFooter != null) _fontFooter.Dispose();
-            if (_fontIconTile != null) _fontIconTile.Dispose();
-            if (_fontIconVol != null) _fontIconVol.Dispose();
-            if (_fontIconGear != null) _fontIconGear.Dispose();
+            DeleteFontSafe(ref _hfCaption);
+            DeleteFontSafe(ref _hfVolume);
+            DeleteFontSafe(ref _hfFooter);
+            DeleteFontSafe(ref _hfIconTile);
+            DeleteFontSafe(ref _hfIconVol);
+            DeleteFontSafe(ref _hfIconGear);
         }
 
         public void ApplyTheme(WindowsTheme theme)
@@ -1308,23 +1341,76 @@ namespace YamahaFlyout
             int maxVol = _ctrl.GetEffectiveMaxVolume();
             int curVol = Math.Max(0, Math.Min(maxVol, st.Volume));
 
-            // 1. Quick Settings Tiles (Power + Mute)
-            DrawQuickTile(g, _rcPowerTile, "\uE7E8",
-                !connected ? "Rozłączony" : (powerOn ? "Włączony" : "Czuwanie"),
-                powerOn, connected, 1);
+            // 1. Quick Settings Tiles backgrounds (icons & captions rendered crisp via ClearType DrawThemeTextEx)
+            DrawQuickTileBg(g, _rcPowerTile, powerOn, connected, 1);
+            DrawQuickTileBg(g, _rcMuteTile, muted, powerOn, 2);
 
-            DrawQuickTile(g, _rcMuteTile, muted ? "\uE74F" : "\uE767",
-                muted ? "Wyciszony" : "Wycisz",
-                muted, powerOn, 2);
-
-            // Divider 1
-            float div1Y = Sf(102);
+            // Divider 1 (integer Y for crisp 1px line)
+            int div1Y = S(102);
             using (var pen = new Pen(Theme.Divider, 1f))
             {
                 g.DrawLine(pen, 0, div1Y, w, div1Y);
             }
 
-            // 2. Volume row
+            // 2. Volume Mute button hover + Fluent slider
+            if (powerOn && (_pressedId == 3 || _hoverId == 3))
+            {
+                FillRounded(g, _rcVolMuteBtn, Sf(6), _pressedId == 3 ? Theme.SubtlePressed : Theme.SubtleHover);
+            }
+            DrawVolumeSlider(g, _rcSliderHit, curVol, maxVol, powerOn, muted);
+
+            // 3. Darker Windows 11 Footer Strip
+            int footerY = S(170);
+            using (var fb = new SolidBrush(Theme.FooterTint))
+            {
+                g.FillRectangle(fb, 0, footerY, w, h - footerY);
+            }
+            using (var pen = new Pen(Theme.Divider, 1f))
+            {
+                g.DrawLine(pen, 0, footerY, w, footerY);
+            }
+
+            YamahaLogo.DrawFrontSpeaker(g, Sf(24), footerY + (h - footerY) / 2f, Sf(15), Theme.TextSecondary);
+
+            if (_pressedId == 5 || _hoverId == 5)
+            {
+                FillRounded(g, _rcGearBtn, Sf(6), _pressedId == 5 ? Theme.SubtlePressed : Theme.SubtleHover);
+            }
+        }
+
+        protected override void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h)
+        {
+            YamahaState st = _ctrl.CurrentState;
+            bool connected = st.Connected;
+            bool powerOn = connected && st.IsPoweredOn;
+            bool muted = powerOn && st.IsMuted;
+            int maxVol = _ctrl.GetEffectiveMaxVolume();
+            int curVol = Math.Max(0, Math.Min(maxVol, st.Volume));
+
+            const uint centerGlyph = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOCLIP | NativeMethods.DT_NOPREFIX;
+            const uint centerText = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
+            const uint leftText = NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
+            const uint rightText = NativeMethods.DT_RIGHT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX;
+
+            // Tile 1: Power icon & caption
+            Color powerIconFg = !connected ? Theme.TextMuted : (powerOn ? Theme.TextOnAccent : Theme.TextPrimary);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconTile, "\uE7E8", powerIconFg, ToRect(_rcPowerTile), centerGlyph);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfCaption,
+                !connected ? "Rozłączony" : (powerOn ? "Włączony" : "Czuwanie"),
+                connected ? Theme.TextPrimary : Theme.TextMuted,
+                new NativeMethods.RECT((int)_rcPowerTile.Left, (int)(_rcPowerTile.Bottom + Sf(5)), (int)_rcPowerTile.Right, (int)(_rcPowerTile.Bottom + Sf(25))),
+                centerText);
+
+            // Tile 2: Mute icon & caption
+            Color muteIconFg = !powerOn ? Theme.TextMuted : (muted ? Theme.TextOnAccent : Theme.TextPrimary);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconTile, muted ? "\uE74F" : "\uE767", muteIconFg, ToRect(_rcMuteTile), centerGlyph);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfCaption,
+                muted ? "Wyciszony" : "Wycisz",
+                powerOn ? Theme.TextPrimary : Theme.TextMuted,
+                new NativeMethods.RECT((int)_rcMuteTile.Left, (int)(_rcMuteTile.Bottom + Sf(5)), (int)_rcMuteTile.Right, (int)(_rcMuteTile.Bottom + Sf(25))),
+                centerText);
+
+            // Volume speaker glyph
             string speakerGlyph;
             if (!powerOn) speakerGlyph = "\uE992";
             else if (muted) speakerGlyph = "\uE74F";
@@ -1336,43 +1422,22 @@ namespace YamahaFlyout
                 else if (pct < 0.67) speakerGlyph = "\uE994";
                 else speakerGlyph = "\uE995";
             }
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconVol, speakerGlyph,
+                powerOn ? Theme.TextPrimary : Theme.TextMuted, ToRect(_rcVolMuteBtn), centerGlyph);
 
-            if (powerOn && (_pressedId == 3 || _hoverId == 3))
-            {
-                FillRounded(g, _rcVolMuteBtn, Sf(6), _pressedId == 3 ? Theme.SubtlePressed : Theme.SubtleHover);
-            }
-            DrawCenteredGlyph(g, speakerGlyph, _fontIconVol, powerOn ? Theme.TextPrimary : Theme.TextMuted, _rcVolMuteBtn);
-
-            // WinUI 3 Fluent Volume Slider
-            DrawVolumeSlider(g, _rcSliderHit, curVol, maxVol, powerOn, muted);
-
-            // Volume dB readout
+            // Volume dB value
             string volText;
             if (!powerOn) volText = "—";
             else if (muted) volText = "Wycisz.";
             else if (st.IsDbVolume) volText = ((curVol * 0.5) - 80.5).ToString("0.0", CultureInfo.InvariantCulture) + " dB";
             else volText = curVol.ToString(CultureInfo.InvariantCulture);
 
-            using (var vb = new SolidBrush((!powerOn || muted) ? Theme.TextMuted : Theme.TextPrimary))
-            using (var sf = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString(volText, _fontVolume, vb, new RectangleF(w - Sf(84), Sf(116), Sf(68), Sf(34)), sf);
-            }
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfVolume, volText,
+                (!powerOn || muted) ? Theme.TextMuted : Theme.TextPrimary,
+                new NativeMethods.RECT(w - S(84), S(116), w - S(16), S(150)), rightText);
 
-            // 3. Darker Windows 11 Footer Strip
-            float footerY = Sf(170);
-            using (var fb = new SolidBrush(Theme.FooterTint))
-            {
-                g.FillRectangle(fb, 0, footerY, w, h - footerY);
-            }
-            using (var pen = new Pen(Theme.Divider, 1f))
-            {
-                g.DrawLine(pen, 0, footerY, w, footerY);
-            }
-
-            // Footer speaker logo + status text
-            YamahaLogo.DrawFrontSpeaker(g, Sf(24), footerY + (h - footerY) / 2f, Sf(15), Theme.TextSecondary);
-
+            // Footer text + Gear icon
+            int footerY = S(170);
             string model = string.IsNullOrEmpty(st.ModelName) ? "Yamaha" : st.ModelName;
             string fullName = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);
             string inp = st.FormatInputName();
@@ -1382,54 +1447,31 @@ namespace YamahaFlyout
             else if (powerOn) footerText = string.IsNullOrEmpty(inp) ? (fullName + " • Włączony") : (fullName + " • " + inp);
             else footerText = fullName + " • Czuwanie";
 
-            using (var tb = new SolidBrush(Theme.TextSecondary))
-            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString(footerText, _fontFooter, tb, new RectangleF(Sf(38), footerY, w - Sf(84), h - footerY), sf);
-            }
-
-            // Settings Gear button
-            if (_pressedId == 5 || _hoverId == 5)
-            {
-                FillRounded(g, _rcGearBtn, Sf(6), _pressedId == 5 ? Theme.SubtlePressed : Theme.SubtleHover);
-            }
-            DrawCenteredGlyph(g, "\uE713", _fontIconGear, Theme.TextPrimary, _rcGearBtn);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, footerText, Theme.TextSecondary,
+                new NativeMethods.RECT(S(38), footerY, w - S(46), h), leftText);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconGear, "\uE713", Theme.TextPrimary, ToRect(_rcGearBtn), centerGlyph);
         }
 
-        private void DrawQuickTile(Graphics g, RectangleF tileRect, string glyph, string caption, bool active, bool enabled, int id)
+        private void DrawQuickTileBg(Graphics g, RectangleF tileRect, bool active, bool enabled, int id)
         {
             Color fill;
             Color border;
-            Color iconFg;
-
             if (!enabled)
             {
                 fill = Color.FromArgb(Math.Max(10, Theme.ControlFill.A / 2), Theme.ControlFill);
                 border = Color.FromArgb(Math.Max(10, Theme.ControlBorder.A / 2), Theme.ControlBorder);
-                iconFg = Theme.TextMuted;
             }
             else if (active)
             {
                 fill = _pressedId == id ? Theme.AccentPressed : (_hoverId == id ? Theme.AccentHover : Theme.Accent);
                 border = Color.Transparent;
-                iconFg = Theme.TextOnAccent;
             }
             else
             {
                 fill = _pressedId == id ? Theme.ControlPressed : (_hoverId == id ? Theme.ControlHover : Theme.ControlFill);
                 border = Theme.ControlBorder;
-                iconFg = Theme.TextPrimary;
             }
-
             FillAndStrokeRounded(g, tileRect, Sf(6), fill, border, 1f);
-            DrawCenteredGlyph(g, glyph, _fontIconTile, iconFg, tileRect);
-
-            var capRect = new RectangleF(tileRect.X, tileRect.Bottom + Sf(5), tileRect.Width, Sf(20));
-            using (var cb = new SolidBrush(enabled ? Theme.TextPrimary : Theme.TextMuted))
-            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            {
-                g.DrawString(caption, _fontCaption, cb, capRect, sf);
-            }
         }
 
         private void DrawVolumeSlider(Graphics g, RectangleF hitRect, int value, int max, bool powerOn, bool muted)

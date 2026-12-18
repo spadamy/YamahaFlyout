@@ -39,9 +39,9 @@ namespace YamahaFlyout
         private readonly List<FluentMenuItem> _items = new List<FluentMenuItem>();
         private readonly List<RectangleF> _itemRects = new List<RectangleF>();
 
-        private Font _fontText;
-        private Font _fontShortcut;
-        private Font _fontIcon;
+        private IntPtr _hfText;
+        private IntPtr _hfShortcut;
+        private IntPtr _hfIcon;
 
         private int _hoverIndex = -1;
         private int _pressedIndex = -1;
@@ -73,16 +73,16 @@ namespace YamahaFlyout
         private void CreateFonts()
         {
             DisposeFonts();
-            _fontText = new Font(WindowsTheme.UiFontName, 9.6f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontShortcut = new Font(WindowsTheme.UiFontName, 8.8f, FontStyle.Regular, GraphicsUnit.Point);
-            _fontIcon = new Font(WindowsTheme.IconFontName, 11.2f, FontStyle.Regular, GraphicsUnit.Point);
+            _hfText = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(13), NativeMethods.FW_NORMAL);
+            _hfShortcut = NativeMethods.CreateCrispFont(WindowsTheme.UiFontName, S(12), NativeMethods.FW_NORMAL);
+            _hfIcon = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(15), NativeMethods.FW_NORMAL);
         }
 
         private void DisposeFonts()
         {
-            if (_fontText != null) _fontText.Dispose();
-            if (_fontShortcut != null) _fontShortcut.Dispose();
-            if (_fontIcon != null) _fontIcon.Dispose();
+            DeleteFontSafe(ref _hfText);
+            DeleteFontSafe(ref _hfShortcut);
+            DeleteFontSafe(ref _hfIcon);
         }
 
         public void ShowAt(Point anchorScreen, IList<FluentMenuItem> items)
@@ -165,7 +165,7 @@ namespace YamahaFlyout
 
                 if (item.IsSeparator)
                 {
-                    float ly = rc.Y + rc.Height / 2f;
+                    int ly = (int)Math.Round(rc.Y + rc.Height / 2f);
                     using (var pen = new Pen(Theme.Divider, 1f))
                     {
                         g.DrawLine(pen, 0, ly, w, ly);
@@ -173,50 +173,49 @@ namespace YamahaFlyout
                     continue;
                 }
 
-                // Rounded Windows 11 hover/pressed pill
                 if (item.IsEnabled && (_pressedIndex == i || _hoverIndex == i))
                 {
                     Color bg = _pressedIndex == i ? Theme.SubtlePressed : Theme.SubtleHover;
                     FillRounded(g, rc, Sf(5), bg);
                 }
 
-                // Left 16px Fluent icon slot (matches Windows 11 context menu spacing)
-                Color iconColor;
-                if (!item.IsEnabled) iconColor = Theme.TextMuted;
-                else if (item.IsAccentIcon) iconColor = Theme.Accent;
-                else iconColor = Theme.TextPrimary;
-
                 if (item.UseAppLogo)
                 {
+                    Color iconColor = !item.IsEnabled ? Theme.TextMuted : (item.IsAccentIcon ? Theme.Accent : Theme.TextPrimary);
                     YamahaLogo.DrawFrontSpeaker(g, rc.X + Sf(20), rc.Y + rc.Height / 2f, Sf(16f), iconColor);
                 }
-                else if (!string.IsNullOrEmpty(item.Glyph))
+            }
+        }
+
+        protected override void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h)
+        {
+            const uint centerGlyph = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOCLIP | NativeMethods.DT_NOPREFIX;
+            const uint leftText = NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
+            const uint rightText = NativeMethods.DT_RIGHT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX;
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                FluentMenuItem item = _items[i];
+                if (item.IsSeparator) continue;
+                RectangleF rc = _itemRects[i];
+
+                Color iconColor = !item.IsEnabled ? Theme.TextMuted : (item.IsAccentIcon ? Theme.Accent : Theme.TextPrimary);
+                if (!item.UseAppLogo && !string.IsNullOrEmpty(item.Glyph))
                 {
-                    var iconRect = new RectangleF(rc.X + Sf(8), rc.Y, Sf(24), rc.Height);
-                    DrawCenteredGlyph(g, item.Glyph, _fontIcon, iconColor, iconRect);
+                    var iconRect = new NativeMethods.RECT((int)(rc.X + Sf(8)), (int)rc.Y, (int)(rc.X + Sf(32)), (int)rc.Bottom);
+                    NativeMethods.DrawGlassText(hTheme, memDc, _hfIcon, item.Glyph, iconColor, iconRect, centerGlyph);
                 }
 
-                // Label text
                 Color textColor = item.IsEnabled ? Theme.TextPrimary : Theme.TextMuted;
-                float textX = rc.X + Sf(41);
-                float rightReserve = string.IsNullOrEmpty(item.ShortcutText) ? Sf(12) : Sf(48);
-                var textRect = new RectangleF(textX, rc.Y, Math.Max(10f, rc.Right - textX - rightReserve), rc.Height);
+                int textX = (int)(rc.X + Sf(41));
+                int rightReserve = string.IsNullOrEmpty(item.ShortcutText) ? S(12) : S(48);
+                var textRect = new NativeMethods.RECT(textX, (int)rc.Y, Math.Max(textX + 10, (int)rc.Right - rightReserve), (int)rc.Bottom);
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfText, item.Text, textColor, textRect, leftText);
 
-                using (var tb = new SolidBrush(textColor))
-                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                {
-                    g.DrawString(item.Text, _fontText, tb, textRect, sf);
-                }
-
-                // Optional right-aligned shortcut hint (like "Ctrl+Z" in Windows 11 menu)
                 if (!string.IsNullOrEmpty(item.ShortcutText))
                 {
-                    var scRect = new RectangleF(rc.Right - Sf(50), rc.Y, Sf(38), rc.Height);
-                    using (var sb = new SolidBrush(Theme.TextMuted))
-                    using (var rsf = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
-                    {
-                        g.DrawString(item.ShortcutText, _fontShortcut, sb, scRect, rsf);
-                    }
+                    var scRect = new NativeMethods.RECT((int)(rc.Right - Sf(50)), (int)rc.Y, (int)(rc.Right - Sf(12)), (int)rc.Bottom);
+                    NativeMethods.DrawGlassText(hTheme, memDc, _hfShortcut, item.ShortcutText, Theme.TextMuted, scRect, rightText);
                 }
             }
         }

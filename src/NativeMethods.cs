@@ -30,6 +30,61 @@ namespace YamahaFlyout
         public const uint SRCCOPY = 0x00CC0020;
         public const uint DIB_RGB_COLORS = 0;
 
+        // DrawThemeTextEx / DrawText flags for crisp ClearType text on DWM Acrylic glass
+        public const uint DTT_TEXTCOLOR = 0x00000001;
+        public const uint DTT_COMPOSITED = 0x00002000;
+
+        public const uint DT_LEFT = 0x00000000;
+        public const uint DT_CENTER = 0x00000001;
+        public const uint DT_RIGHT = 0x00000002;
+        public const uint DT_VCENTER = 0x00000004;
+        public const uint DT_SINGLELINE = 0x00000020;
+        public const uint DT_NOCLIP = 0x00000100;
+        public const uint DT_NOPREFIX = 0x00000800;
+        public const uint DT_END_ELLIPSIS = 0x00008000;
+
+        public const int FW_NORMAL = 400;
+        public const int FW_SEMIBOLD = 600;
+        public const int CLEARTYPE_QUALITY = 5;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+
+            public RECT(int left, int top, int right, int bottom)
+            {
+                Left = left;
+                Top = top;
+                Right = right;
+                Bottom = bottom;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DTTOPTS
+        {
+            public int dwSize;
+            public uint dwFlags;
+            public uint crText;
+            public uint crBorder;
+            public uint crShadow;
+            public int iTextShadowType;
+            public int ptShadowOffsetX;
+            public int ptShadowOffsetY;
+            public int iBorderSize;
+            public int iFontPropId;
+            public int iColorPropId;
+            public int iStateId;
+            public bool fApplyOverlay;
+            public int iGlowSize;
+            public IntPtr pfnDrawTextCallback;
+            public IntPtr lParam;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct MARGINS
         {
@@ -141,6 +196,70 @@ namespace YamahaFlyout
         [DllImport("gdi32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, uint dwRop);
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr CreateFontW(
+            int nHeight,
+            int nWidth,
+            int nEscapement,
+            int nOrientation,
+            int fnWeight,
+            uint fdwItalic,
+            uint fdwUnderline,
+            uint fdwStrikeOut,
+            uint fdwCharSet,
+            uint fdwOutputPrecision,
+            uint fdwClipPrecision,
+            uint fdwQuality,
+            uint fdwPitchAndFamily,
+            string lpszFace);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr OpenThemeData(IntPtr hwnd, string pszClassList);
+
+        [DllImport("uxtheme.dll")]
+        public static extern int CloseThemeData(IntPtr hTheme);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        public static extern int DrawThemeTextEx(
+            IntPtr hTheme,
+            IntPtr hdc,
+            int iPartId,
+            int iStateId,
+            string pszText,
+            int iCharCount,
+            uint dwFlags,
+            ref RECT pRect,
+            ref DTTOPTS pOptions);
+
+        public static IntPtr CreateCrispFont(string faceName, int pixelHeight, int weight)
+        {
+            return CreateFontW(
+                -pixelHeight, 0, 0, 0, weight,
+                0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0,
+                CLEARTYPE_QUALITY, 0, faceName);
+        }
+
+        public static void DrawGlassText(IntPtr hTheme, IntPtr memDc, IntPtr hFont, string text, System.Drawing.Color color, RECT rect, uint flags)
+        {
+            if (hTheme == IntPtr.Zero || memDc == IntPtr.Zero || hFont == IntPtr.Zero || string.IsNullOrEmpty(text)) return;
+
+            IntPtr oldFont = SelectObject(memDc, hFont);
+            try
+            {
+                var opts = new DTTOPTS
+                {
+                    dwSize = Marshal.SizeOf(typeof(DTTOPTS)),
+                    dwFlags = DTT_COMPOSITED | DTT_TEXTCOLOR,
+                    crText = (uint)(color.R | (color.G << 8) | (color.B << 16))
+                };
+                DrawThemeTextEx(hTheme, memDc, 0, 0, text, -1, flags, ref rect, ref opts);
+            }
+            finally
+            {
+                if (oldFont != IntPtr.Zero) SelectObject(memDc, oldFont);
+            }
+        }
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
