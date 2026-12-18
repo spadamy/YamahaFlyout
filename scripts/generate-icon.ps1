@@ -10,41 +10,80 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $assetsDir = Join-Path $root 'assets'
 if (-not (Test-Path $assetsDir)) { New-Item -ItemType Directory -Path $assetsDir | Out-Null }
 
-function Create-LetterYPath {
+function Draw-FrontSpeaker {
     param(
+        [System.Drawing.Graphics]$g,
         [float]$cx,
         [float]$cy,
-        [float]$scale
+        [float]$scale,
+        [System.Drawing.Color]$color,
+        [bool]$forAppIcon = $false
     )
 
-    # Clean geometric Windows 11 (Segoe UI Variable / Fluent) letter Y
-    # Normalized coordinates roughly in [-0.5, +0.5]
-    [float]$topY = $cy - ($scale * 0.43)
-    [float]$botY = $cy + ($scale * 0.44)
-    [float]$armOuterX = $scale * 0.39
-    [float]$armStrokeX = $scale * 0.145
-    [float]$stemHalfW = $scale * 0.082
-    [float]$vInnerY = $cy - ($scale * 0.035)
-    [float]$vOuterY = $cy + ($scale * 0.085)
+    [float]$cabW = $scale * 0.62
+    [float]$cabH = $scale * 0.88
+    [float]$x = $cx - ($cabW / 2.0)
+    [float]$y = $cy - ($cabH / 2.0)
+    [float]$corner = [Math]::Max(1.8, ($scale * 0.115))
+    [float]$stroke = [Math]::Max(1.2, ($scale * 0.068))
 
-    $pts = @(
-        (New-Object System.Drawing.PointF([float]($cx - $armOuterX), $topY)),
-        (New-Object System.Drawing.PointF([float]($cx - $armOuterX + $armStrokeX), $topY)),
-        (New-Object System.Drawing.PointF($cx, $vInnerY)),
-        (New-Object System.Drawing.PointF([float]($cx + $armOuterX - $armStrokeX), $topY)),
-        (New-Object System.Drawing.PointF([float]($cx + $armOuterX), $topY)),
-        (New-Object System.Drawing.PointF([float]($cx + $stemHalfW), $vOuterY)),
-        (New-Object System.Drawing.PointF([float]($cx + $stemHalfW), $botY)),
-        (New-Object System.Drawing.PointF([float]($cx - $stemHalfW), $botY)),
-        (New-Object System.Drawing.PointF([float]($cx - $stemHalfW), $vOuterY))
-    )
+    [float]$d = $corner * 2.0
+    $cabPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $cabPath.AddArc($x, $y, $d, $d, 180, 90)
+    $cabPath.AddArc([float]($x + $cabW - $d), $y, $d, $d, 270, 90)
+    $cabPath.AddArc([float]($x + $cabW - $d), [float]($y + $cabH - $d), $d, $d, 0, 90)
+    $cabPath.AddArc($x, [float]($y + $cabH - $d), $d, $d, 90, 90)
+    $cabPath.CloseFigure()
 
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $path.AddPolygon($pts)
-    return $path
+    # Optional subtle drop shadow for large Explorer icon (background stays 100% transparent)
+    if ($forAppIcon -and $scale -ge 30) {
+        [float]$shOff = [Math]::Max(1.0, ($scale * 0.025))
+        $shPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(85, 0, 0, 0), [float]($stroke * 1.15))
+        $shPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+        $state = $g.Save()
+        $g.TranslateTransform([float]0.0, $shOff)
+        $g.DrawPath($shPen, $cabPath)
+        $g.Restore($state)
+        $shPen.Dispose()
+    }
+
+    # Cabinet outline (crisp Windows 11 Segoe Fluent stroke)
+    $pen = New-Object System.Drawing.Pen($color, $stroke)
+    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+    $g.DrawPath($pen, $cabPath)
+    $cabPath.Dispose()
+
+    # Upper tweeter (clean small ring with clear separation from woofer)
+    [float]$twY = $y + ($cabH * 0.24)
+    [float]$twR = $scale * 0.080
+    if ($scale -le 20) {
+        $twBrush = New-Object System.Drawing.SolidBrush($color)
+        [float]$dotR = [Math]::Max(1.2, ($scale * 0.082))
+        $g.FillEllipse($twBrush, [float]($cx - $dotR), [float]($twY - $dotR), [float]($dotR * 2.0), [float]($dotR * 2.0))
+        $twBrush.Dispose()
+    }
+    else {
+        $twPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.15, ($stroke * 0.90)))
+        $g.DrawEllipse($twPen, [float]($cx - $twR), [float]($twY - $twR), [float]($twR * 2.0), [float]($twR * 2.0))
+        $twPen.Dispose()
+    }
+
+    # Lower woofer (larger crisp ring + center dust-cap dot)
+    [float]$wfY = $y + ($cabH * 0.67)
+    [float]$wfR = $scale * 0.175
+    $wfPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.15, ($stroke * 0.92)))
+    $g.DrawEllipse($wfPen, [float]($cx - $wfR), [float]($wfY - $wfR), [float]($wfR * 2.0), [float]($wfR * 2.0))
+    $wfPen.Dispose()
+
+    [float]$capR = [Math]::Max(1.0, ($scale * 0.052))
+    $capBrush = New-Object System.Drawing.SolidBrush($color)
+    $g.FillEllipse($capBrush, [float]($cx - $capR), [float]($wfY - $capR), [float]($capR * 2.0), [float]($capR * 2.0))
+    $capBrush.Dispose()
+
+    $pen.Dispose()
 }
 
-function Create-TransparentYBitmap {
+function Create-SpeakerBitmap {
     param(
         [int]$size,
         [bool]$lightTheme = $false,
@@ -58,47 +97,12 @@ function Create-TransparentYBitmap {
     $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $g.Clear([System.Drawing.Color]::Transparent)
 
+    $fg = if ($lightTheme) { [System.Drawing.Color]::FromArgb(255, 26, 26, 26) } else { [System.Drawing.Color]::FromArgb(255, 255, 255, 255) }
     [float]$cx = $size / 2.0
     [float]$cy = $size / 2.0
-    [float]$scale = if ($forAppIcon) { $size * 0.92 } else { $size * 0.90 }
+    [float]$scale = $size * 0.94
 
-    if ($forAppIcon) {
-        # Transparent background + subtle soft shadow + crisp Windows 11 Fluent white/ice-tinted Y
-        if ($size -ge 32) {
-            [float]$off = [Math]::Max(1.0, ($size * 0.025))
-            $shadowPath = Create-LetterYPath -cx $cx -cy ([float]($cy + $off)) -scale $scale
-            $shadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(95, 0, 0, 0))
-            $g.FillPath($shadowBrush, $shadowPath)
-            $shadowBrush.Dispose()
-            $shadowPath.Dispose()
-        }
-
-        $yPath = Create-LetterYPath -cx $cx -cy $cy -scale $scale
-        $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-            (New-Object System.Drawing.PointF([float]0.0, [float]0.0)),
-            (New-Object System.Drawing.PointF([float]0.0, [float]$size)),
-            [System.Drawing.Color]::FromArgb(255, 255, 255, 255),
-            [System.Drawing.Color]::FromArgb(255, 218, 228, 240)
-        )
-        $g.FillPath($grad, $yPath)
-        $grad.Dispose()
-
-        # Subtle outline so white Y stays visible on light Explorer backgrounds too
-        [float]$outlineW = [Math]::Max(1.0, ($size * 0.022))
-        $outlinePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(90, 20, 24, 30), $outlineW)
-        $outlinePen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-        $g.DrawPath($outlinePen, $yPath)
-        $outlinePen.Dispose()
-        $yPath.Dispose()
-    }
-    else {
-        $fg = if ($lightTheme) { [System.Drawing.Color]::FromArgb(255, 26, 26, 26) } else { [System.Drawing.Color]::FromArgb(255, 255, 255, 255) }
-        $yPath = Create-LetterYPath -cx $cx -cy $cy -scale $scale
-        $brush = New-Object System.Drawing.SolidBrush($fg)
-        $g.FillPath($brush, $yPath)
-        $brush.Dispose()
-        $yPath.Dispose()
-    }
+    Draw-FrontSpeaker -g $g -cx $cx -cy $cy -scale $scale -color $fg -forAppIcon $forAppIcon
 
     $g.Dispose()
     return $bmp
@@ -107,7 +111,7 @@ function Create-TransparentYBitmap {
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
 $pngStreams = @()
 foreach ($sz in $sizes) {
-    $bmp = Create-TransparentYBitmap -size $sz -forAppIcon $true
+    $bmp = Create-SpeakerBitmap -size $sz -lightTheme $false -forAppIcon $true
     $ms = New-Object System.IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
     $pngStreams += ,@{ Size = $sz; Bytes = $ms.ToArray() }
@@ -140,13 +144,13 @@ $bw.Close()
 $fs.Close()
 
 if ($Preview) {
-    $sheetPath = Join-Path $env:TEMP 'yamaha_y_logo_check.png'
+    $sheetPath = Join-Path $env:TEMP 'yamaha_speaker_logo_check.png'
     $sheet = New-Object System.Drawing.Bitmap(520, 220, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $sg = [System.Drawing.Graphics]::FromImage($sheet)
     $sg.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $sg.Clear([System.Drawing.Color]::FromArgb(255, 34, 38, 44))
 
-    $app128 = Create-TransparentYBitmap -size 128 -forAppIcon $true
+    $app128 = Create-SpeakerBitmap -size 128 -lightTheme $false -forAppIcon $true
     $sg.DrawImage($app128, 24, 46, 128, 128)
     $app128.Dispose()
 
@@ -155,7 +159,7 @@ if ($Preview) {
     $tbBrush.Dispose()
     $x = 198
     foreach ($s in @(16, 20, 24, 32, 64)) {
-        $tbBmp = Create-TransparentYBitmap -size $s -lightTheme $false -forAppIcon $false
+        $tbBmp = Create-SpeakerBitmap -size $s -lightTheme $false -forAppIcon $false
         $sg.DrawImage($tbBmp, $x, [int](66 - $s / 2), $s, $s)
         $tbBmp.Dispose()
         $x += $s + 22
@@ -166,7 +170,7 @@ if ($Preview) {
     $ltBrush.Dispose()
     $x = 198
     foreach ($s in @(16, 20, 24, 32, 64)) {
-        $tbBmp = Create-TransparentYBitmap -size $s -lightTheme $true -forAppIcon $false
+        $tbBmp = Create-SpeakerBitmap -size $s -lightTheme $true -forAppIcon $false
         $sg.DrawImage($tbBmp, $x, [int](154 - $s / 2), $s, $s)
         $tbBmp.Dispose()
         $x += $s + 22

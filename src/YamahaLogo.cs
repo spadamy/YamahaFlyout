@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 namespace YamahaFlyout
 {
     /// <summary>
-    /// Renders the Windows-11-style transparent-background letter "Y" logo
+    /// Renders the Windows-11-style transparent-background front-facing speaker icon
     /// using pure GDI+ (zero WPF / zero DirectX).
     /// </summary>
     internal static class YamahaLogo
@@ -31,7 +31,7 @@ namespace YamahaFlyout
                     ? Color.FromArgb(alpha, 26, 26, 26)
                     : Color.FromArgb(alpha, 255, 255, 255);
 
-                DrawLetterY(g, pixelSize / 2.0f, pixelSize / 2.0f, pixelSize * 0.90f, fg);
+                DrawFrontSpeaker(g, pixelSize / 2.0f, pixelSize / 2.0f, pixelSize * 0.94f, fg);
 
                 if (isConnected && isPoweredOn && isMuted)
                 {
@@ -67,32 +67,62 @@ namespace YamahaFlyout
             }
         }
 
-        public static void DrawLetterY(Graphics g, float cx, float cy, float scale, Color color)
+        public static void DrawFrontSpeaker(Graphics g, float cx, float cy, float scale, Color color)
         {
-            float topY = cy - (scale * 0.43f);
-            float botY = cy + (scale * 0.44f);
-            float armOuterX = scale * 0.39f;
-            float armStrokeX = scale * 0.145f;
-            float stemHalfW = scale * 0.082f;
-            float vInnerY = cy - (scale * 0.035f);
-            float vOuterY = cy + (scale * 0.085f);
+            float cabW = scale * 0.62f;
+            float cabH = scale * 0.88f;
+            float x = cx - (cabW / 2.0f);
+            float y = cy - (cabH / 2.0f);
+            float corner = Math.Max(1.8f, scale * 0.115f);
+            float stroke = Math.Max(1.2f, scale * 0.068f);
+            float d = corner * 2.0f;
 
-            PointF[] pts = new PointF[]
+            using (var cabPath = new GraphicsPath())
             {
-                new PointF(cx - armOuterX, topY),
-                new PointF(cx - armOuterX + armStrokeX, topY),
-                new PointF(cx, vInnerY),
-                new PointF(cx + armOuterX - armStrokeX, topY),
-                new PointF(cx + armOuterX, topY),
-                new PointF(cx + stemHalfW, vOuterY),
-                new PointF(cx + stemHalfW, botY),
-                new PointF(cx - stemHalfW, botY),
-                new PointF(cx - stemHalfW, vOuterY)
-            };
+                cabPath.AddArc(x, y, d, d, 180, 90);
+                cabPath.AddArc(x + cabW - d, y, d, d, 270, 90);
+                cabPath.AddArc(x + cabW - d, y + cabH - d, d, d, 0, 90);
+                cabPath.AddArc(x, y + cabH - d, d, d, 90, 90);
+                cabPath.CloseFigure();
 
-            using (var brush = new SolidBrush(color))
+                using (var pen = new Pen(color, stroke))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawPath(pen, cabPath);
+                }
+            }
+
+            // Upper tweeter
+            float twY = y + (cabH * 0.24f);
+            float twR = scale * 0.080f;
+            if (scale <= 20f)
             {
-                g.FillPolygon(brush, pts);
+                float dotR = Math.Max(1.2f, scale * 0.082f);
+                using (var b = new SolidBrush(color))
+                {
+                    g.FillEllipse(b, cx - dotR, twY - dotR, dotR * 2f, dotR * 2f);
+                }
+            }
+            else
+            {
+                using (var twPen = new Pen(color, Math.Max(1.15f, stroke * 0.90f)))
+                {
+                    g.DrawEllipse(twPen, cx - twR, twY - twR, twR * 2f, twR * 2f);
+                }
+            }
+
+            // Lower woofer ring + center dust-cap dot
+            float wfY = y + (cabH * 0.67f);
+            float wfR = scale * 0.175f;
+            using (var wfPen = new Pen(color, Math.Max(1.15f, stroke * 0.92f)))
+            {
+                g.DrawEllipse(wfPen, cx - wfR, wfY - wfR, wfR * 2f, wfR * 2f);
+            }
+
+            float capR = Math.Max(1.0f, scale * 0.052f);
+            using (var capBrush = new SolidBrush(color))
+            {
+                g.FillEllipse(capBrush, cx - capR, wfY - capR, capR * 2f, capR * 2f);
             }
         }
     }

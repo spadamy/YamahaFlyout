@@ -121,7 +121,7 @@ namespace YamahaFlyout
             list.Add(new FluentMenuItem
             {
                 Text = "Otwórz sterowanie Yamaha",
-                UseYLogo = true,
+                UseAppLogo = true,
                 OnClick = () => ToggleFlyout(true)
             });
 

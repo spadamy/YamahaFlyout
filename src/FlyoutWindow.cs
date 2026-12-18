@@ -926,8 +926,8 @@ namespace YamahaFlyout
             string fullName = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);
             string inp = st.FormatInputName();
 
-            // Row 1: Transparent-background Y logo + source title
-            YamahaLogo.DrawLetterY(g, Sf(24), Sf(23), Sf(16), Theme.TextPrimary);
+            // Row 1: Transparent-background front-facing speaker logo + source title
+            YamahaLogo.DrawFrontSpeaker(g, Sf(24), Sf(23), Sf(17), Theme.TextPrimary);
 
             string sourceText = (!connected || !powerOn || string.IsNullOrEmpty(inp))
                 ? fullName
@@ -992,7 +992,7 @@ namespace YamahaFlyout
             else
             {
                 FillAndStrokeRounded(g, artRect, Sf(6), Theme.CardSurface, Theme.CardBorder, 1f);
-                YamahaLogo.DrawLetterY(g, artX + artSize / 2f, artY + artSize / 2f, Sf(28), Theme.TextMuted);
+                YamahaLogo.DrawFrontSpeaker(g, artX + artSize / 2f, artY + artSize / 2f, Sf(30), Theme.TextMuted);
             }
 
             // Optional seek bar
@@ -1370,8 +1370,8 @@ namespace YamahaFlyout
                 g.DrawLine(pen, 0, footerY, w, footerY);
             }
 
-            // Footer Y logo + status text
-            YamahaLogo.DrawLetterY(g, Sf(24), footerY + (h - footerY) / 2f, Sf(14), Theme.TextSecondary);
+            // Footer speaker logo + status text
+            YamahaLogo.DrawFrontSpeaker(g, Sf(24), footerY + (h - footerY) / 2f, Sf(15), Theme.TextSecondary);
 
             string model = string.IsNullOrEmpty(st.ModelName) ? "Yamaha" : st.ModelName;
             string fullName = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);

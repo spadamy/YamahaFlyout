@@ -10,7 +10,7 @@ namespace YamahaFlyout
         public bool IsSeparator { get; set; }
         public string Text { get; set; }
         public string Glyph { get; set; }
-        public bool UseYLogo { get; set; }
+        public bool UseAppLogo { get; set; }
         public string ShortcutText { get; set; }
         public bool IsEnabled { get; set; }
         public bool IsAccentIcon { get; set; }
@@ -186,9 +186,9 @@ namespace YamahaFlyout
                 else if (item.IsAccentIcon) iconColor = Theme.Accent;
                 else iconColor = Theme.TextPrimary;
 
-                if (item.UseYLogo)
+                if (item.UseAppLogo)
                 {
-                    YamahaLogo.DrawLetterY(g, rc.X + Sf(20), rc.Y + rc.Height / 2f, Sf(14.5f), iconColor);
+                    YamahaLogo.DrawFrontSpeaker(g, rc.X + Sf(20), rc.Y + rc.Height / 2f, Sf(16f), iconColor);
                 }
                 else if (!string.IsNullOrEmpty(item.Glyph))
                 {
