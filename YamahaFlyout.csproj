@@ -21,6 +21,7 @@
     <Compile Include="src\YamahaClient.cs" />
     <Compile Include="src\WindowsTheme.cs" />
     <Compile Include="src\FlyoutWindow.cs" />
+    <Compile Include="src\FluentContextMenu.cs" />
     <Compile Include="src\TrayController.cs" />
     <Compile Include="src\Program.cs" />
   </ItemGroup>

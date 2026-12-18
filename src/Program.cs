@@ -30,6 +30,7 @@ namespace YamahaFlyout
                 }
 
                 bool showOnStart = false;
+                bool showMenuOnStart = false;
                 if (args != null)
                 {
                     for (int i = 0; i < args.Length; i++)
@@ -37,6 +38,10 @@ namespace YamahaFlyout
                         if (string.Equals(args[i], "--show", StringComparison.OrdinalIgnoreCase))
                         {
                             showOnStart = true;
+                        }
+                        else if (string.Equals(args[i], "--menu", StringComparison.OrdinalIgnoreCase))
+                        {
+                            showMenuOnStart = true;
                         }
                     }
                 }
@@ -48,7 +53,7 @@ namespace YamahaFlyout
                 Application.SetCompatibleTextRenderingDefault(false);
 
                 using (var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
-                using (var controller = new TrayController(showOnStart))
+                using (var controller = new TrayController(showOnStart, showMenuOnStart))
                 {
                     _stopping = false;
 

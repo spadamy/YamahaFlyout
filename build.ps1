@@ -57,6 +57,7 @@ $sources = @(
     'src\YamahaClient.cs',
     'src\WindowsTheme.cs',
     'src\FlyoutWindow.cs',
+    'src\FluentContextMenu.cs',
     'src\TrayController.cs',
     'src\Program.cs'
 ) | ForEach-Object { Join-Path $root $_ }
