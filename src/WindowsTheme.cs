@@ -75,36 +75,36 @@ namespace YamahaFlyout
 
             if (t.IsDark)
             {
-                // Deep dark Windows 11 Quick Settings Acrylic slate tint (matches native ShellExperienceHost)
-                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x96, 0x1D, 0x22, 0x28));
-                t.FooterTintBrush = MakeBrush(Color.FromArgb(0x52, 0x0C, 0x10, 0x14));
-                t.DividerBrush = MakeBrush(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF));
+                // Almost-zero overlay so WCA Acrylic frosted blur shines through both cards cleanly
+                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
+                t.FooterTintBrush = MakeBrush(Color.FromArgb(0x36, 0x04, 0x06, 0x0A));
+                t.DividerBrush = MakeBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
                 t.CardSurfaceBrush = MakeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                t.CardBorderBrush = MakeBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+                t.CardBorderBrush = MakeBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
 
                 t.TextPrimaryBrush = MakeBrush(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
-                t.TextSecondaryBrush = MakeBrush(Color.FromArgb(0xC2, 0xFF, 0xFF, 0xFF));
-                t.TextMutedBrush = MakeBrush(Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF));
+                t.TextSecondaryBrush = MakeBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
+                t.TextMutedBrush = MakeBrush(Color.FromArgb(0x82, 0xFF, 0xFF, 0xFF));
 
-                t.SubtleHoverBrush = MakeBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-                t.SubtlePressedBrush = MakeBrush(Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF));
+                t.SubtleHoverBrush = MakeBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+                t.SubtlePressedBrush = MakeBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
 
                 t.ControlFillBrush = MakeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                t.ControlHoverBrush = MakeBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
-                t.ControlPressedBrush = MakeBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF));
-                t.ControlBorderBrush = MakeBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+                t.ControlHoverBrush = MakeBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                t.ControlPressedBrush = MakeBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+                t.ControlBorderBrush = MakeBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
 
-                t.SliderTrackBrush = MakeBrush(Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF));
-                t.SliderMutedFillBrush = MakeBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
+                t.SliderTrackBrush = MakeBrush(Color.FromArgb(0x46, 0xFF, 0xFF, 0xFF));
+                t.SliderMutedFillBrush = MakeBrush(Color.FromArgb(0x74, 0xFF, 0xFF, 0xFF));
                 t.SliderThumbOuterBrush = MakeBrush(Color.FromArgb(0xFF, 0x45, 0x48, 0x4D));
-                t.SliderThumbBorderBrush = MakeBrush(Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF));
+                t.SliderThumbBorderBrush = MakeBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
             }
             else
             {
-                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x9A, 0xF3, 0xF5, 0xF8));
+                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x01, 0xFF, 0xFF, 0xFF));
                 t.FooterTintBrush = MakeBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
                 t.DividerBrush = MakeBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                t.CardSurfaceBrush = MakeBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
+                t.CardSurfaceBrush = MakeBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
                 t.CardBorderBrush = MakeBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
 
                 t.TextPrimaryBrush = MakeBrush(Color.FromArgb(0xE4, 0x00, 0x00, 0x00));

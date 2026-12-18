@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,9 +9,9 @@ using System.Windows.Shapes;
 namespace YamahaFlyout
 {
     /// <summary>
-    /// Renders the Windows-11-style Yamaha three crossed tuning forks logo:
+    /// Renders the Windows-11-style transparent-background letter "Y" logo:
     /// - Crisp DPI-aware monochrome system tray icon matching Windows 11 taskbar glyphs
-    /// - Vector WPF FrameworkElement for the flyout header
+    /// - Vector WPF FrameworkElement for the flyout cards
     /// </summary>
     internal static class YamahaLogo
     {
@@ -30,9 +29,9 @@ namespace YamahaFlyout
 
                 int alpha;
                 if (!isConnected)
-                    alpha = 115;
+                    alpha = 120;
                 else if (!isPoweredOn)
-                    alpha = 145;
+                    alpha = 150;
                 else
                     alpha = 255;
 
@@ -42,9 +41,13 @@ namespace YamahaFlyout
 
                 float cx = pixelSize / 2.0f;
                 float cy = pixelSize / 2.0f;
-                float r = pixelSize * 0.425f;
+                float scale = pixelSize * 0.90f;
 
-                DrawForksGdi(g, cx, cy, r, fg);
+                using (var yPath = CreateLetterYGdiPath(cx, cy, scale))
+                using (var brush = new SolidBrush(fg))
+                {
+                    g.FillPath(brush, yPath);
+                }
 
                 // Subtle Windows-style mute slash when connected, ON, and muted
                 if (isConnected && isPoweredOn && isMuted)
@@ -81,146 +84,78 @@ namespace YamahaFlyout
             }
         }
 
-        private static void DrawForksGdi(Graphics g, float cx, float cy, float radius, System.Drawing.Color color)
+        private static GraphicsPath CreateLetterYGdiPath(float cx, float cy, float scale)
         {
-            float ringW = Math.Max(1.25f, radius * 0.145f);
-            using (var ringPen = new System.Drawing.Pen(color, ringW))
+            float topY = cy - (scale * 0.43f);
+            float botY = cy + (scale * 0.44f);
+            float armOuterX = scale * 0.39f;
+            float armStrokeX = scale * 0.145f;
+            float stemHalfW = scale * 0.082f;
+            float vInnerY = cy - (scale * 0.035f);
+            float vOuterY = cy + (scale * 0.085f);
+
+            PointF[] pts = new PointF[]
             {
-                ringPen.LineJoin = LineJoin.Round;
-                g.DrawEllipse(ringPen, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
-            }
+                new PointF(cx - armOuterX, topY),
+                new PointF(cx - armOuterX + armStrokeX, topY),
+                new PointF(cx, vInnerY),
+                new PointF(cx + armOuterX - armStrokeX, topY),
+                new PointF(cx + armOuterX, topY),
+                new PointF(cx + stemHalfW, vOuterY),
+                new PointF(cx + stemHalfW, botY),
+                new PointF(cx - stemHalfW, botY),
+                new PointF(cx - stemHalfW, vOuterY)
+            };
 
-            float tineW = Math.Max(1.05f, radius * 0.105f);
-            using (var forkPen = new System.Drawing.Pen(color, tineW))
-            {
-                forkPen.StartCap = LineCap.Round;
-                forkPen.EndCap = LineCap.Round;
-                forkPen.LineJoin = LineJoin.Round;
-
-                float halfGap = radius * 0.14f;
-                float prongTipY = -radius * 0.87f;
-                float yokeTopY = -radius * 0.36f;
-                float yokeBottomY = -radius * 0.19f;
-                float stemEndY = radius * 0.78f;
-
-                float[] angles = { 0f, 120f, 240f };
-                foreach (float angle in angles)
-                {
-                    GraphicsState state = g.Save();
-                    g.TranslateTransform(cx, cy);
-                    g.RotateTransform(angle);
-
-                    using (var path = new GraphicsPath())
-                    {
-                        path.AddLine(-halfGap, prongTipY, -halfGap, yokeTopY);
-                        path.AddBezier(-halfGap, yokeTopY, -halfGap, yokeBottomY, halfGap, yokeBottomY, halfGap, yokeTopY);
-                        path.AddLine(halfGap, yokeTopY, halfGap, prongTipY);
-                        g.DrawPath(forkPen, path);
-                    }
-
-                    g.DrawLine(forkPen, 0f, yokeBottomY + radius * 0.02f, 0f, stemEndY);
-                    g.Restore(state);
-                }
-            }
-
-            float hubR = tineW * 0.65f;
-            using (var hubBrush = new SolidBrush(color))
-            {
-                g.FillEllipse(hubBrush, cx - hubR, cy - hubR, hubR * 2.0f, hubR * 2.0f);
-            }
+            var path = new GraphicsPath();
+            path.AddPolygon(pts);
+            return path;
         }
 
         /// <summary>
-        /// Builds a crisp vector WPF Canvas of the Windows-style Yamaha tuning forks icon
-        /// for display inside the flyout header.
+        /// Builds a crisp transparent-background vector WPF letter "Y" glyph
+        /// for display inside the flyout cards.
         /// </summary>
-        public static FrameworkElement CreateWpfGlyph(double size, System.Windows.Media.Brush strokeBrush)
+        public static FrameworkElement CreateWpfGlyph(double size, System.Windows.Media.Brush fillBrush)
         {
             var canvas = new Canvas
             {
                 Width = size,
                 Height = size,
+                Background = System.Windows.Media.Brushes.Transparent,
                 SnapsToDevicePixels = false
             };
 
             double cx = size / 2.0;
             double cy = size / 2.0;
-            double r = size * 0.43;
-            double ringStroke = Math.Max(1.3, r * 0.145);
-            double tineStroke = Math.Max(1.1, r * 0.105);
+            double scale = size * 0.90;
 
-            var ring = new Ellipse
+            double topY = cy - (scale * 0.43);
+            double botY = cy + (scale * 0.44);
+            double armOuterX = scale * 0.39;
+            double armStrokeX = scale * 0.145;
+            double stemHalfW = scale * 0.082;
+            double vInnerY = cy - (scale * 0.035);
+            double vOuterY = cy + (scale * 0.085);
+
+            var poly = new Polygon
             {
-                Width = r * 2.0,
-                Height = r * 2.0,
-                Stroke = strokeBrush,
-                StrokeThickness = ringStroke
+                Fill = fillBrush,
+                Points = new PointCollection
+                {
+                    new System.Windows.Point(cx - armOuterX, topY),
+                    new System.Windows.Point(cx - armOuterX + armStrokeX, topY),
+                    new System.Windows.Point(cx, vInnerY),
+                    new System.Windows.Point(cx + armOuterX - armStrokeX, topY),
+                    new System.Windows.Point(cx + armOuterX, topY),
+                    new System.Windows.Point(cx + stemHalfW, vOuterY),
+                    new System.Windows.Point(cx + stemHalfW, botY),
+                    new System.Windows.Point(cx - stemHalfW, botY),
+                    new System.Windows.Point(cx - stemHalfW, vOuterY)
+                }
             };
-            Canvas.SetLeft(ring, cx - r);
-            Canvas.SetTop(ring, cy - r);
-            canvas.Children.Add(ring);
 
-            double halfGap = r * 0.135;
-            double prongTipY = -r * 0.86;
-            double yokeTopY = -r * 0.36;
-            double yokeBottomY = -r * 0.19;
-            double stemEndY = r * 0.77;
-
-            double[] angles = { 0.0, 120.0, 240.0 };
-            foreach (double angle in angles)
-            {
-                var fig = new PathFigure
-                {
-                    StartPoint = new System.Windows.Point(-halfGap, prongTipY),
-                    IsClosed = false
-                };
-                fig.Segments.Add(new LineSegment(new System.Windows.Point(-halfGap, yokeTopY), true));
-                fig.Segments.Add(new BezierSegment(
-                    new System.Windows.Point(-halfGap, yokeBottomY),
-                    new System.Windows.Point(halfGap, yokeBottomY),
-                    new System.Windows.Point(halfGap, yokeTopY),
-                    true));
-                fig.Segments.Add(new LineSegment(new System.Windows.Point(halfGap, prongTipY), true));
-
-                var stemFig = new PathFigure
-                {
-                    StartPoint = new System.Windows.Point(0, yokeBottomY + r * 0.02),
-                    IsClosed = false
-                };
-                stemFig.Segments.Add(new LineSegment(new System.Windows.Point(0, stemEndY), true));
-
-                var geom = new PathGeometry();
-                geom.Figures.Add(fig);
-                geom.Figures.Add(stemFig);
-
-                var tg = new TransformGroup();
-                tg.Children.Add(new RotateTransform(angle));
-                tg.Children.Add(new TranslateTransform(cx, cy));
-                geom.Transform = tg;
-
-                var path = new System.Windows.Shapes.Path
-                {
-                    Data = geom,
-                    Stroke = strokeBrush,
-                    StrokeThickness = tineStroke,
-                    StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round,
-                    StrokeLineJoin = PenLineJoin.Round
-                };
-                canvas.Children.Add(path);
-            }
-
-            double hubR = tineStroke * 0.65;
-            var hub = new Ellipse
-            {
-                Width = hubR * 2.0,
-                Height = hubR * 2.0,
-                Fill = strokeBrush
-            };
-            Canvas.SetLeft(hub, cx - hubR);
-            Canvas.SetTop(hub, cy - hubR);
-            canvas.Children.Add(hub);
-
+            canvas.Children.Add(poly);
             return canvas;
         }
     }

@@ -4,7 +4,7 @@
 
 Lekka, natywna aplikacja dla **Windows 11**, wyglądająca jak wbudowany panel szybkich ustawień / głośności systemu Windows, służąca do sterowania sieciowym amplitunerem Yamaha MusicCast.
 
-Wykorzystuje układ **dwóch oddzielnych, lewitujących kart DWM Acrylic** identyczny z natywnym panelem Windows 11 (u góry karta odtwarzacza z okładką albumu 64×64 i pełnymi białymi ikonami `⏮ ▶ ⏭`, na dole karta szybkich ustawień z kafelkami w kolorze akcentu systemu, suwakiem głośności i dolnym paskiem z zębatką). Przypina windowsową ikonę trzech kamertonów Yamahy bezpośrednio na pasku zadań — **obok strzałki `^`**, a nie pod nią.
+Wykorzystuje układ **dwóch oddzielnych, półprzezroczystych kart Acrylic (efekt matowego szkła)** identyczny z natywnym panelem Windows 11 (u góry karta odtwarzacza z okładką albumu 64×64 i pełnymi białymi ikonami `⏮ ▶ ⏭`, na dole karta szybkich ustawień z kafelkami w kolorze akcentu systemu, suwakiem głośności i dolnym paskiem z zębatką). Przypina minimalistyczną ikonę litery **`Y`** na przezroczystym tle bezpośrednio na pasku zadań — **obok strzałki `^`**, a nie pod nią.
 
 ---
 
@@ -20,7 +20,7 @@ Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 ### Integracja z Windows 11
 
 - **Widoczna od razu obok strzałki `^`** — przy pierwszym uruchomieniu automatycznie promuje swoją ikonę w zasobniku Windows 11 bezpośrednio na pasek zadań (nie chowa się pod `^`).
-- **Windowsowe logo Yamahy** — ostra, monochromatyczna ikona trzech skrzyżowanych kamertonów w stylu ikon systemowych Windows 11 (automatycznie dostosowuje się do jasnego/ciemnego paska i przyciemnia się w trybie czuwania) oraz ikona aplikacji w stylu Windows 11 Fluent.
+- **Windowsowe logo `Y` na przezroczystym tle** — ostra, monochromatyczna litera **`Y`** w stylu ikon systemowych Windows 11 (automatycznie dostosowuje się do jasnego/ciemnego paska i przyciemnia się w trybie czuwania) oraz przezroczysta ikona aplikacji `.ico`.
 - **Zero zależności** — pojedynczy natywny plik `.exe` (~60 KB), bez Node.js i bez Electrona.
 - **Automatyczne wykrywanie w sieci (SSDP)** — automatycznie odnajduje amplituner Yamaha w sieci lokalnej (obsługuje **MusicCast YXC JSON** m.in. `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, a także starsze amplitunery przez **HTTP XML**).
 

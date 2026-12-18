@@ -372,8 +372,8 @@ namespace YamahaFlyout
             ApplyTheme(_theme);
             _mediaCard.ApplyTheme(_theme);
 
-            Opacity = 0;
-            _mediaCard.Opacity = 0;
+            _rootSurface.Opacity = 0;
+            _mediaCard.PrepareSlideFadeIn();
 
             Show();
             _mediaCard.Show();
@@ -390,8 +390,8 @@ namespace YamahaFlyout
             Activate();
             Focus();
 
-            // Synchronized Windows 11 slide-up + fade-in animation on both cards
-            AnimateSlideIn(_slideTransform, this);
+            // Synchronized Windows 11 slide-up + fade-in animation on content root (NEVER Window.Opacity, which breaks DWM Acrylic)
+            AnimateSlideIn(_slideTransform, _rootSurface);
             _mediaCard.AnimateSlideIn();
 
             _openPollTimer.Start();
@@ -408,7 +408,7 @@ namespace YamahaFlyout
             if (IsVisible) Hide();
         }
 
-        internal static void AnimateSlideIn(TranslateTransform transform, Window win)
+        internal static void AnimateSlideIn(TranslateTransform transform, UIElement contentRoot)
         {
             transform.Y = 16;
             var slideAnim = new DoubleAnimation(16, 0, TimeSpan.FromMilliseconds(180))
@@ -420,7 +420,7 @@ namespace YamahaFlyout
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             transform.BeginAnimation(TranslateTransform.YProperty, slideAnim);
-            win.BeginAnimation(OpacityProperty, fadeAnim);
+            contentRoot.BeginAnimation(UIElement.OpacityProperty, fadeAnim);
         }
 
         internal void PositionBothCards()
@@ -946,9 +946,14 @@ namespace YamahaFlyout
             _isFastSeeking = false;
         }
 
+        public void PrepareSlideFadeIn()
+        {
+            _rootSurface.Opacity = 0;
+        }
+
         public void AnimateSlideIn()
         {
-            FlyoutWindow.AnimateSlideIn(_slideTransform, this);
+            FlyoutWindow.AnimateSlideIn(_slideTransform, _rootSurface);
         }
 
         public void ApplyBackdrop(bool isDark)

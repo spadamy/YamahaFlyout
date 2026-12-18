@@ -159,57 +159,50 @@ namespace YamahaFlyout
 
             int build = GetWindowsBuildNumber();
 
-            // Dark/Light titlebar & backdrop polarity
+            // Dark/Light polarity
             int useDark = isDark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, Marshal.SizeOf(typeof(int)));
 
-            // Rounded 8px corners on Windows 11 (22000+)
+            // Native Windows 11 8px rounded corners + subtle Fluent 1px border (22000+)
             if (build >= 22000)
             {
                 int corner = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, Marshal.SizeOf(typeof(int)));
 
-                // Subtle native Fluent hairline border (COLORREF = 0x00BBGGRR)
-                int borderColor = isDark ? 0x00454545 : 0x00D4D4D4;
+                // Subtle Fluent hairline border (COLORREF = 0x00BBGGRR)
+                int borderColor = isDark ? 0x00484B50 : 0x00D0D4DA;
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, Marshal.SizeOf(typeof(int)));
             }
 
-            // Extend glass frame into entire client area so DWM Acrylic fills the window
+            // Extend frame into client area for clean shadow & frameless Acrylic composition
             var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
             DwmExtendFrameIntoClientArea(hwnd, ref margins);
 
-            if (build >= 22621)
+            // Use ACCENT_ENABLE_ACRYLICBLURBEHIND so BOTH stacked cards stay genuinely translucent
+            // frosted acrylic simultaneously (unlike DWMSBT_TRANSIENTWINDOW, which turns opaque when inactive).
+            // GradientColor is AABBGGRR (~49% frosted dark slate in dark mode, ~56% frosted light glass in light mode).
+            var accent = new AccentPolicy
             {
-                // Official Windows 11 22H2+ Acrylic transient flyout backdrop
-                int backdrop = DWMSBT_TRANSIENTWINDOW;
-                DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, Marshal.SizeOf(typeof(int)));
-            }
-            else
+                AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                AccentFlags = 2,
+                GradientColor = isDark ? 0x7E26201Bu : 0x8EF8F5F3u
+            };
+            int size = Marshal.SizeOf(accent);
+            IntPtr ptr = Marshal.AllocHGlobal(size);
+            try
             {
-                // Fallback Acrylic blur for Windows 10 / Windows 11 21H2
-                var accent = new AccentPolicy
+                Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData
                 {
-                    AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                    AccentFlags = 2,
-                    GradientColor = isDark ? 0xCC202020u : 0xCCF2F2F2u
+                    Attribute = WCA_ACCENT_POLICY,
+                    SizeOfData = size,
+                    Data = ptr
                 };
-                int size = Marshal.SizeOf(accent);
-                IntPtr ptr = Marshal.AllocHGlobal(size);
-                try
-                {
-                    Marshal.StructureToPtr(accent, ptr, false);
-                    var data = new WindowCompositionAttributeData
-                    {
-                        Attribute = WCA_ACCENT_POLICY,
-                        SizeOfData = size,
-                        Data = ptr
-                    };
-                    SetWindowCompositionAttribute(hwnd, ref data);
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(ptr);
-                }
+                SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
             }
         }
 

@@ -4,7 +4,7 @@
 
 A lightweight, native **Windows 11 Quick-Settings-style taskbar flyout** for controlling network-connected Yamaha MusicCast AV receivers, stereo amplifiers, soundbars, and speakers.
 
-Designed to feel like a built-in part of Windows 11: **two floating DWM Acrylic cards** (a Windows 11 SMTC media card with album art stacked above a Quick Settings control card), live Windows Dark/Light mode and Accent Color matching, crisp solid **Segoe Fluent Icons**, and a monochrome Windows-style Yamaha tuning forks icon pinned directly on your taskbar next to the `^` chevron.
+Designed to feel like a built-in part of Windows 11: **two floating frosted-glass Acrylic cards** (a Windows 11 SMTC media card with album art stacked above a Quick Settings control card), live Windows Dark/Light mode and Accent Color matching, crisp solid **Segoe Fluent Icons**, and a minimalist transparent-background Windows-style **`Y`** icon pinned directly on your taskbar next to the `^` chevron.
 
 ---
 
@@ -20,7 +20,7 @@ Strictly limited to everyday essentials:
 ### Windows 11 Integration
 
 - **Pinned on the Taskbar** — Automatically promotes its tray icon next to the `^` overflow chevron on Windows 11 (instead of hiding inside `^`).
-- **Windows-Style Yamaha Logo** — Crisp DPI-aware monochrome three-tuning-forks glyph in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + Windows 11 Fluent app icon.
+- **Windows-Style `Y` Logo** — Crisp DPI-aware transparent-background monochrome **`Y`** glyph in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + matching transparent-background Windows 11 Fluent `.ico`.
 - **Zero Dependencies** — Pure native C# / WPF (~60 KB executable). No Electron, no Node.js, no external NuGet packages.
 - **Automatic LAN Discovery (SSDP)** — Finds your Yamaha receiver automatically on your local network (supports **MusicCast YXC JSON** for 2015+ models like `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, `WXA-50`, plus legacy **Yamaha HTTP XML** fallback for 2010–2015 receivers).
 
@@ -30,7 +30,7 @@ Strictly limited to everyday essentials:
 
 1. Download `YamahaFlyout.exe` from **Releases** (or build it yourself in 2 seconds — see below).
 2. Run **`YamahaFlyout.exe`**.
-3. The Yamaha tuning forks icon appears directly on your taskbar next to `^`.
+3. The transparent-background **`Y`** icon appears directly on your taskbar next to `^`.
 4. **Left-click** the icon to open the flyout; **Right-click** for quick actions (*Power*, *Mute*, *Discover on LAN*, *Set IP manually*, *Pin next to chevron*, *Start with Windows*, *Exit*).
 
 ### Keyboard & Mouse Shortcuts (while flyout is open)
