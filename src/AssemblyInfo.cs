@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("Yamaha Flyout")]
-[assembly: AssemblyDescription("Native Windows 11 taskbar flyout controller for Yamaha MusicCast network receivers")]
+[assembly: AssemblyDescription("Native Windows 11 taskbar flyout controller for Yamaha MusicCast, UPnP/DLNA speakers, soundbars, TVs, and AV receivers")]
 [assembly: AssemblyCompany("YamahaFlyout")]
 [assembly: AssemblyProduct("Yamaha Flyout")]
 [assembly: AssemblyCopyright("Copyright (c) 2026")]

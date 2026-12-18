@@ -18,7 +18,7 @@
     <Compile Include="src\NativeMethods.cs" />
     <Compile Include="src\AppConfig.cs" />
     <Compile Include="src\YamahaLogo.cs" />
-    <Compile Include="src\YamahaClient.cs" />
+    <Compile Include="src\NetworkAudioClient.cs" />
     <Compile Include="src\WindowsMediaBridge.cs" />
     <Compile Include="src\WindowsTheme.cs" />
     <Compile Include="src\FlyoutWindow.cs" />

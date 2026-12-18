@@ -2,7 +2,7 @@
 
 > [Polska wersja dokumentacji (README.pl.md)](README.pl.md)
 
-A lightweight, native **Windows 11 Quick-Settings-style taskbar flyout** for controlling network-connected Yamaha MusicCast AV receivers, stereo amplifiers, soundbars, and speakers.
+A lightweight, native **Windows 11 Quick-Settings-style taskbar flyout** for controlling **any network-controllable speaker, AV receiver, soundbar, streamer, or smart TV** on your local network — including **Yamaha MusicCast / XML**, **Denon / Marantz**, and **any UPnP / DLNA MediaRenderer** (*Sonos, Samsung, LG, Sony, Philips, Bose, JBL, Harman Kardon, WiiM, KEF, Onkyo, Pioneer, Kodi, Volumio*, and more).
 
 Designed to feel like a built-in part of Windows 11: **two floating frosted-glass Acrylic cards** (a Windows 11 SMTC media card with album art stacked above a Quick Settings control card), live Windows Dark/Light mode and Accent Color matching, crisp solid **Segoe Fluent Icons**, a matching frosted Acrylic context menu, and a minimalist transparent-background Windows-style **front-facing speaker icon** pinned directly on your taskbar next to the `^` chevron.
 
@@ -22,7 +22,11 @@ Strictly limited to everyday essentials:
 - **Pinned on the Taskbar** — Automatically promotes its tray icon next to the `^` overflow chevron on Windows 11 (instead of hiding inside `^`).
 - **Windows-Style Front-Facing Speaker Logo** — Crisp DPI-aware transparent-background monochrome speaker icon in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + matching transparent-background `.ico`.
 - **Ultra-Lightweight & Zero Dependencies** — Pure native C# / Win32 Acrylic + 32-bit PARGB renderer (zero WPF, zero DirectX/GPU overhead, zero idle background polling, ~2–3 MB idle working set, 0.0% idle CPU). No Electron, no Node.js, no external NuGet packages.
-- **Automatic LAN Discovery (SSDP)** — Finds your Yamaha receiver automatically on your local network (supports **MusicCast YXC JSON** for 2015+ models like `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, `WXA-50`, plus legacy **Yamaha HTTP XML** fallback for 2010–2015 receivers).
+- **Universal Automatic LAN Discovery (SSDP)** — Finds **all** controllable network speakers, soundbars, AV receivers, and TVs on your LAN in parallel, with an instant device switcher inside the frosted Windows 11 options menu (`⚙` / right-click):
+  - **Yamaha MusicCast (YXC JSON)** (`RX-V4A`, `RX-V6A`, `RX-A*`, `R-N*`, `WXA-50`, MusicCast speakers)
+  - **Yamaha Legacy HTTP XML** (2010–2015 receivers)
+  - **Denon / Marantz AVR** (network HTTP control)
+  - **Universal UPnP / DLNA `MediaRenderer`** (`RenderingControl` + `AVTransport` — Sonos, Samsung, LG, Sony, WiiM, JBL, Bose, KEF, Onkyo, Pioneer, Kodi, Volumio, etc.)
 
 ---
 

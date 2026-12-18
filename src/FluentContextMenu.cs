@@ -97,7 +97,7 @@ namespace YamahaFlyout
             _hoverIndex = -1;
             _pressedIndex = -1;
 
-            int menuW = S(282);
+            int menuW = S(304);
             float y = Sf(6);
             float rowH = Sf(34);
             float sepH = Sf(9);
@@ -214,13 +214,15 @@ namespace YamahaFlyout
 
                 Color textColor = item.IsEnabled ? Theme.TextPrimary : Theme.TextMuted;
                 int textX = (int)(rc.X + Sf(41));
-                int rightReserve = string.IsNullOrEmpty(item.ShortcutText) ? S(12) : S(48);
+                int scLen = string.IsNullOrEmpty(item.ShortcutText) ? 0 : item.ShortcutText.Length;
+                int rightReserve = scLen == 0 ? S(12) : (scLen <= 2 ? S(36) : S(86));
                 var textRect = new NativeMethods.RECT(textX, (int)rc.Y, Math.Max(textX + 10, (int)rc.Right - rightReserve), (int)rc.Bottom);
                 NativeMethods.DrawGlassText(hTheme, memDc, _hfText, item.Text, textColor, textRect, leftText);
 
-                if (!string.IsNullOrEmpty(item.ShortcutText))
+                if (scLen > 0)
                 {
-                    var scRect = new NativeMethods.RECT((int)(rc.Right - Sf(50)), (int)rc.Y, (int)(rc.Right - Sf(12)), (int)rc.Bottom);
+                    int scLeft = (int)(rc.Right - (scLen <= 2 ? Sf(38) : Sf(86)));
+                    var scRect = new NativeMethods.RECT(scLeft, (int)rc.Y, (int)(rc.Right - Sf(12)), (int)rc.Bottom);
                     NativeMethods.DrawGlassText(hTheme, memDc, _hfShortcut, item.ShortcutText, Theme.TextMuted, scRect, rightText);
                 }
             }

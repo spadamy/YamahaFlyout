@@ -10,22 +10,25 @@ namespace YamahaFlyout
 {
     /// <summary>
     /// Ultra-lightweight WinForms ApplicationContext hosting only the tray icon at idle.
-    /// Both the dual-card flyout UI and the Windows 11 Acrylic context menu are lazily created on demand.
+    /// Supports any network-controllable audio device (Yamaha MusicCast/XML, Denon/Marantz,
+    /// Sonos, Samsung/LG/Sony/WiiM/JBL/Bose/KEF UPnP MediaRenderers) with lazy UI & zero idle polling.
     /// </summary>
     internal sealed class TrayController : ApplicationContext
     {
         private readonly AppConfig _config;
-        private readonly YamahaClient _client;
+        private readonly NetworkAudioClient _client;
         private readonly NotifyIcon _notifyIcon;
         private readonly Control _uiInvoker;
 
         private FlyoutController _flyout;
         private FluentContextMenu _contextMenu;
         private Timer _promoteTimer;
+        private Timer _menuTrimTimer;
         private int _promoteAttempts;
 
         private Icon _currentIcon;
-        private YamahaState _lastState = new YamahaState();
+        private AudioState _lastState = new AudioState();
+        private List<AudioDevice> _discoveredDevices = new List<AudioDevice>();
         private bool _lastLightTaskbar;
         private bool _isDiscovering;
         private bool _disposed;
@@ -36,8 +39,13 @@ namespace YamahaFlyout
         {
             _exePath = Process.GetCurrentProcess().MainModule.FileName;
             _config = AppConfig.Load();
-            _client = new YamahaClient();
-            _client.Configure(_config.DeviceIp, _config.Protocol, _config.DeviceName);
+            _client = new NetworkAudioClient();
+            _client.ConfigureFromConfig(_config);
+
+            if (!string.IsNullOrEmpty(_config.DeviceIp))
+            {
+                _discoveredDevices.Add(_client.ActiveDevice);
+            }
 
             _uiInvoker = new Control();
             IntPtr dummy = _uiInvoker.Handle;
@@ -48,7 +56,7 @@ namespace YamahaFlyout
             _notifyIcon = new NotifyIcon
             {
                 Icon = _currentIcon,
-                Text = "Yamaha Flyout",
+                Text = "Sterowanie audio w sieci",
                 Visible = true
             };
             _notifyIcon.MouseUp += OnTrayMouseUp;
@@ -73,7 +81,7 @@ namespace YamahaFlyout
                 _flyout = new FlyoutController(
                     _client,
                     _config,
-                    () => { var ignored = DiscoverReceiverAsync(true); },
+                    () => { var ignored = DiscoverDevicesAsync(true, false); },
                     OnStateUpdated,
                     OpenMenuAtPoint);
                 _flyout.ApplyExternalState(_lastState);
@@ -92,11 +100,29 @@ namespace YamahaFlyout
                     if (_flyout != null) _flyout.SetMenuOpen(false);
                     if (_flyout == null || !_flyout.IsVisible)
                     {
-                        NativeMethods.TrimMemory();
+                        ScheduleIdleTrim();
                     }
                 };
             }
             return _contextMenu;
+        }
+
+        private void ScheduleIdleTrim()
+        {
+            if (_menuTrimTimer == null)
+            {
+                _menuTrimTimer = new Timer { Interval = 450 };
+                _menuTrimTimer.Tick += (s, e) =>
+                {
+                    _menuTrimTimer.Stop();
+                    if ((_flyout == null || !_flyout.IsVisible) && (_contextMenu == null || !_contextMenu.Visible))
+                    {
+                        NativeMethods.TrimMemory();
+                    }
+                };
+            }
+            _menuTrimTimer.Stop();
+            _menuTrimTimer.Start();
         }
 
         public void ShowFlyoutFromSecondInstance()
@@ -113,27 +139,32 @@ namespace YamahaFlyout
         {
             bool connected = _lastState.Connected;
             bool powerOn = connected && _lastState.IsPoweredOn;
+            bool supportsPower = connected && _lastState.SupportsPower;
             bool muted = powerOn && _lastState.IsMuted;
             bool autoStart = AppConfig.IsAutoStartEnabled();
+            AudioDevice active = _client.ActiveDevice;
 
             var list = new List<FluentMenuItem>();
 
             list.Add(new FluentMenuItem
             {
-                Text = "Otwórz sterowanie Yamaha",
+                Text = "Otwórz panel sterowania",
                 UseAppLogo = true,
                 OnClick = () => ToggleFlyout(true)
             });
 
-            list.Add(new FluentMenuItem
+            if (supportsPower)
             {
-                Text = powerOn ? "Przełącz w czuwanie" : "Włącz amplituner",
-                Glyph = "\uE7E8",
-                ShortcutText = "P",
-                IsEnabled = connected,
-                IsAccentIcon = powerOn,
-                OnClick = () => { var ignored = QuickTogglePowerAsync(); }
-            });
+                list.Add(new FluentMenuItem
+                {
+                    Text = powerOn ? "Przełącz w czuwanie" : "Włącz urządzenie",
+                    Glyph = "\uE7E8",
+                    ShortcutText = "P",
+                    IsEnabled = true,
+                    IsAccentIcon = powerOn,
+                    OnClick = () => { var ignored = QuickTogglePowerAsync(); }
+                });
+            }
 
             list.Add(new FluentMenuItem
             {
@@ -145,13 +176,34 @@ namespace YamahaFlyout
                 OnClick = () => { var ignored = QuickToggleMuteAsync(); }
             });
 
+            // Discovered network audio devices switcher (when multiple devices exist or after discovery)
+            if (_discoveredDevices.Count > 0)
+            {
+                list.Add(FluentMenuItem.Separator());
+                int maxShow = Math.Min(6, _discoveredDevices.Count);
+                for (int i = 0; i < maxShow; i++)
+                {
+                    AudioDevice dev = _discoveredDevices[i];
+                    bool isCurrent = string.Equals(dev.UniqueKey, active.UniqueKey, StringComparison.OrdinalIgnoreCase);
+                    AudioDevice captured = dev;
+                    list.Add(new FluentMenuItem
+                    {
+                        Text = dev.DisplayName,
+                        Glyph = isCurrent ? "\uE73E" : "\uE7F5",
+                        ShortcutText = dev.ProtocolLabel,
+                        IsAccentIcon = isCurrent,
+                        OnClick = () => { var ignored = SelectDeviceAsync(captured); }
+                    });
+                }
+            }
+
             list.Add(FluentMenuItem.Separator());
 
             list.Add(new FluentMenuItem
             {
-                Text = "Wykryj amplituner w sieci",
+                Text = "Wykryj urządzenia audio w sieci",
                 Glyph = "\uE72C",
-                OnClick = () => { var ignored = DiscoverReceiverAsync(true); }
+                OnClick = () => { var ignored = DiscoverDevicesAsync(true, true); }
             });
 
             list.Add(new FluentMenuItem
@@ -190,6 +242,7 @@ namespace YamahaFlyout
 
         private void OpenMenuAtPoint(Point screenPoint)
         {
+            if (_menuTrimTimer != null) _menuTrimTimer.Stop();
             if (_flyout != null) _flyout.SetMenuOpen(true);
             EnsureContextMenu().ShowAt(screenPoint, BuildMenuItems());
         }
@@ -203,7 +256,7 @@ namespace YamahaFlyout
 
             if (!string.IsNullOrEmpty(_config.DeviceIp))
             {
-                YamahaState st = await _client.FetchStateAsync(false);
+                AudioState st = await _client.FetchStateAsync(false);
                 if (st.Connected)
                 {
                     OnStateUpdated(st);
@@ -214,22 +267,22 @@ namespace YamahaFlyout
                         OpenMenuAtPoint(new Point(work.Right - 20, work.Bottom - 8));
                         return;
                     }
-                    if (!showOnStart) NativeMethods.TrimMemory();
+                    if (!showOnStart) ScheduleIdleTrim();
                     return;
                 }
             }
 
-            await DiscoverReceiverAsync(false);
+            await DiscoverDevicesAsync(false, false);
             if (showMenuOnStart)
             {
                 Rectangle work = Screen.PrimaryScreen.WorkingArea;
                 OpenMenuAtPoint(new Point(work.Right - 20, work.Bottom - 8));
                 return;
             }
-            if (!showOnStart) NativeMethods.TrimMemory();
+            if (!showOnStart) ScheduleIdleTrim();
         }
 
-        private async Task DiscoverReceiverAsync(bool notifyIfMissing)
+        private async Task DiscoverDevicesAsync(bool notifyUser, bool keepCurrentIfStillPresent)
         {
             if (_isDiscovering || _disposed) return;
             _isDiscovering = true;
@@ -238,30 +291,49 @@ namespace YamahaFlyout
 
             try
             {
-                DiscoveredDevice found = await _client.DiscoverAsync(2600);
-                if (found != null)
+                List<AudioDevice> found = await _client.DiscoverAllAsync(2200);
+                if (found != null && found.Count > 0)
                 {
-                    _client.Configure(found.IpAddress, found.Protocol, found.ModelName);
-                    _config.DeviceIp = found.IpAddress;
-                    _config.DeviceName = found.ModelName;
-                    _config.Protocol = found.Protocol;
-                    _config.Save();
+                    _discoveredDevices = found;
 
-                    YamahaState st = await _client.FetchStateAsync(_flyout != null && _flyout.IsVisible);
-                    OnStateUpdated(st);
-                    if (_flyout != null) _flyout.ApplyExternalState(st);
+                    AudioDevice current = _client.ActiveDevice;
+                    AudioDevice chosen = null;
+
+                    if (keepCurrentIfStillPresent && !string.IsNullOrEmpty(current.IpAddress))
+                    {
+                        for (int i = 0; i < found.Count; i++)
+                        {
+                            if (string.Equals(found[i].IpAddress, current.IpAddress, StringComparison.OrdinalIgnoreCase))
+                            {
+                                chosen = found[i];
+                                break;
+                            }
+                        }
+                    }
+
+                    if (chosen == null) chosen = found[0];
+                    await SelectDeviceAsync(chosen);
+
+                    if (notifyUser && found.Count > 1)
+                    {
+                        _notifyIcon.ShowBalloonTip(
+                            2500,
+                            "Wykryto urządzenia audio",
+                            "Znaleziono " + found.Count + " urządzeń w sieci (aktywne: " + chosen.DisplayName + "). Możesz je przełączać w menu opcji.",
+                            ToolTipIcon.Info);
+                    }
                 }
                 else
                 {
                     _lastState.Connected = false;
                     OnStateUpdated(_lastState);
                     if (_flyout != null) _flyout.ApplyExternalState(_lastState);
-                    if (notifyIfMissing)
+                    if (notifyUser)
                     {
                         _notifyIcon.ShowBalloonTip(
                             3000,
-                            "Yamaha Flyout",
-                            "Nie znaleziono amplitunera Yamaha w sieci lokalnej. Możesz ustawić IP ręcznie z menu ikony.",
+                            "Sterowanie audio w sieci",
+                            "Nie znaleziono żadnych sieciowych głośników ani amplitunerów. Możesz wpisać IP ręcznie w menu opcji.",
                             ToolTipIcon.Info);
                     }
                 }
@@ -274,12 +346,45 @@ namespace YamahaFlyout
             }
         }
 
+        private async Task SelectDeviceAsync(AudioDevice dev)
+        {
+            if (dev == null) return;
+            _client.Configure(dev);
+
+            _config.DeviceIp = dev.IpAddress;
+            _config.DevicePort = dev.Port;
+            _config.DeviceName = dev.DisplayName;
+            _config.Protocol = dev.Protocol;
+            _config.UpnpRenderControlUrl = dev.UpnpRenderControlUrl;
+            _config.UpnpAvTransportUrl = dev.UpnpAvTransportUrl;
+            _config.Save();
+
+            MergeIntoDiscoveredList(dev);
+
+            AudioState st = await _client.FetchStateAsync(_flyout != null && _flyout.IsVisible);
+            OnStateUpdated(st);
+            if (_flyout != null) _flyout.ApplyExternalState(st);
+        }
+
+        private void MergeIntoDiscoveredList(AudioDevice dev)
+        {
+            for (int i = 0; i < _discoveredDevices.Count; i++)
+            {
+                if (string.Equals(_discoveredDevices[i].IpAddress, dev.IpAddress, StringComparison.OrdinalIgnoreCase))
+                {
+                    _discoveredDevices[i] = dev;
+                    return;
+                }
+            }
+            _discoveredDevices.Insert(0, dev);
+        }
+
         private async Task QuickTogglePowerAsync()
         {
-            if (!_lastState.Connected) return;
+            if (!_lastState.Connected || !_lastState.SupportsPower) return;
             await _client.SetPowerAsync(!_lastState.IsPoweredOn);
-            await Task.Delay(320);
-            YamahaState st = await _client.FetchStateAsync(false);
+            await Task.Delay(350);
+            AudioState st = await _client.FetchStateAsync(false);
             OnStateUpdated(st);
             if (_flyout != null) _flyout.ApplyExternalState(st);
         }
@@ -288,8 +393,8 @@ namespace YamahaFlyout
         {
             if (!_lastState.Connected || !_lastState.IsPoweredOn) return;
             await _client.SetMuteAsync(!_lastState.IsMuted);
-            await Task.Delay(180);
-            YamahaState st = await _client.FetchStateAsync(false);
+            await Task.Delay(200);
+            AudioState st = await _client.FetchStateAsync(false);
             OnStateUpdated(st);
             if (_flyout != null) _flyout.ApplyExternalState(st);
         }
@@ -320,7 +425,7 @@ namespace YamahaFlyout
             fly.ShowFlyout();
         }
 
-        private void OnStateUpdated(YamahaState state)
+        private void OnStateUpdated(AudioState state)
         {
             if (state == null || _disposed) return;
             bool iconChanged =
@@ -330,9 +435,9 @@ namespace YamahaFlyout
 
             _lastState = state;
 
-            if (state.Connected && !string.IsNullOrEmpty(state.ModelName) && state.ModelName != _config.DeviceName)
+            if (state.Connected && !string.IsNullOrEmpty(state.DisplayName) && state.DisplayName != _config.DeviceName)
             {
-                _config.DeviceName = state.ModelName;
+                _config.DeviceName = state.DisplayName;
                 _config.Save();
             }
 
@@ -362,7 +467,8 @@ namespace YamahaFlyout
         private void OnPromoteTimerTick(object sender, EventArgs e)
         {
             _promoteAttempts++;
-            bool ok = NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha");
+            bool ok = NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Sterowanie");
+            if (!ok) ok = NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha");
             if (ok || _promoteAttempts >= 20)
             {
                 _promoteTimer.Stop();
@@ -373,13 +479,13 @@ namespace YamahaFlyout
                     _config.LastPromotedExePath = _exePath;
                     _config.Save();
                 }
-                NativeMethods.TrimMemory();
+                ScheduleIdleTrim();
             }
         }
 
         private void ForcePromoteToTaskbar()
         {
-            if (NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha"))
+            if (NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, ""))
             {
                 _config.LastPromotedExePath = _exePath;
                 _config.Save();
@@ -409,16 +515,15 @@ namespace YamahaFlyout
             string tip;
             if (_isDiscovering && !_lastState.Connected)
             {
-                tip = "Yamaha Flyout • Szukanie...";
+                tip = "Audio w sieci • Szukanie...";
             }
             else if (!_lastState.Connected)
             {
-                tip = "Yamaha Flyout • Brak połączenia";
+                tip = "Audio w sieci • Brak połączenia";
             }
             else
             {
-                string model = string.IsNullOrEmpty(_lastState.ModelName) ? "Yamaha" : _lastState.ModelName;
-                string name = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);
+                string name = string.IsNullOrEmpty(_lastState.DisplayName) ? "Audio w sieci" : _lastState.DisplayName;
                 tip = _lastState.IsPoweredOn
                     ? (name + " • " + _lastState.FormatVolumeDisplay())
                     : (name + " • Czuwanie");
@@ -432,13 +537,13 @@ namespace YamahaFlyout
             WindowsTheme theme = WindowsTheme.ReadCurrent();
             using (var dlg = new Form())
             {
-                dlg.Text = "Adres IP amplitunera Yamaha";
+                dlg.Text = "Adres IP urządzenia audio";
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.StartPosition = FormStartPosition.CenterScreen;
                 dlg.TopMost = true;
-                dlg.ClientSize = new Size(340, 128);
+                dlg.ClientSize = new Size(360, 128);
                 dlg.Font = new Font(WindowsTheme.UiFontName, 9.5f, FontStyle.Regular);
                 dlg.BackColor = theme.IsDark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243);
                 dlg.ForeColor = theme.IsDark ? Color.White : Color.FromArgb(26, 26, 26);
@@ -451,15 +556,20 @@ namespace YamahaFlyout
 
                 var lbl = new Label
                 {
-                    Text = "Wpisz lokalny adres IPv4 amplitunera (np. 192.168.1.50):",
+                    Text = "Wpisz lokalne IP (lub IP:port, np. 192.168.1.50):",
                     Location = new Point(16, 14),
                     AutoSize = true
                 };
+                AudioDevice cur = _client.ActiveDevice;
+                string initialText = string.IsNullOrEmpty(cur.IpAddress)
+                    ? ""
+                    : (cur.Port == 80 ? cur.IpAddress : (cur.IpAddress + ":" + cur.Port));
+
                 var box = new TextBox
                 {
-                    Text = _client.IpAddress ?? "",
+                    Text = initialText,
                     Location = new Point(16, 40),
-                    Width = 308,
+                    Width = 328,
                     BackColor = theme.IsDark ? Color.FromArgb(46, 46, 46) : Color.White,
                     ForeColor = dlg.ForeColor,
                     BorderStyle = BorderStyle.FixedSingle
@@ -469,14 +579,14 @@ namespace YamahaFlyout
                 {
                     Text = "Anuluj",
                     DialogResult = DialogResult.Cancel,
-                    Location = new Point(156, 82),
+                    Location = new Point(176, 82),
                     Size = new Size(80, 30),
                     FlatStyle = FlatStyle.Flat
                 };
                 var btnOk = new Button
                 {
                     Text = "Połącz",
-                    Location = new Point(244, 82),
+                    Location = new Point(264, 82),
                     Size = new Size(80, 30),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = theme.Accent,
@@ -488,11 +598,15 @@ namespace YamahaFlyout
                 btnOk.Click += (s, e) =>
                 {
                     string entered = (box.Text ?? "").Trim();
-                    if (!AppConfig.IsPrivateLanIpv4(entered))
+                    string ipPart = entered;
+                    int colon = entered.IndexOf(':');
+                    if (colon > 0) ipPart = entered.Substring(0, colon).Trim();
+
+                    if (!AppConfig.IsPrivateLanIpv4(ipPart))
                     {
                         MessageBox.Show(
                             "Dozwolone są wyłącznie lokalne adresy sieci LAN (192.168.x.x, 10.x.x.x, 172.16-31.x.x).",
-                            "Yamaha Flyout",
+                            "Sterowanie audio w sieci",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);
                         return;
@@ -510,26 +624,26 @@ namespace YamahaFlyout
 
                 if (dlg.ShowDialog() == DialogResult.OK)
                 {
-                    var ignored = ConnectManualIpAsync((box.Text ?? "").Trim());
+                    var ignored = ConnectManualAddressAsync((box.Text ?? "").Trim());
                 }
             }
         }
 
-        private async Task ConnectManualIpAsync(string ip)
+        private async Task ConnectManualAddressAsync(string ipOrHostPort)
         {
-            DiscoveredDevice probed = await _client.ProbeAsync(ip);
-            string proto = probed != null ? probed.Protocol : "musiccast";
-            string model = probed != null ? probed.ModelName : "";
-
-            _client.Configure(ip, proto, model);
-            _config.DeviceIp = ip;
-            _config.Protocol = proto;
-            if (!string.IsNullOrEmpty(model)) _config.DeviceName = model;
-            _config.Save();
-
-            YamahaState st = await _client.FetchStateAsync(_flyout != null && _flyout.IsVisible);
-            OnStateUpdated(st);
-            if (_flyout != null) _flyout.ApplyExternalState(st);
+            AudioDevice probed = await _client.ProbeManualAsync(ipOrHostPort);
+            if (probed != null)
+            {
+                await SelectDeviceAsync(probed);
+            }
+            else
+            {
+                _notifyIcon.ShowBalloonTip(
+                    3000,
+                    "Sterowanie audio w sieci",
+                    "Nie udało się połączyć z urządzeniem audio pod adresem " + ipOrHostPort + ".",
+                    ToolTipIcon.Warning);
+            }
         }
 
         private void ShutdownApplication()
@@ -550,22 +664,10 @@ namespace YamahaFlyout
             _disposed = true;
 
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-            if (_promoteTimer != null)
-            {
-                _promoteTimer.Stop();
-                _promoteTimer.Dispose();
-                _promoteTimer = null;
-            }
-            if (_contextMenu != null)
-            {
-                _contextMenu.Dispose();
-                _contextMenu = null;
-            }
-            if (_flyout != null)
-            {
-                _flyout.Dispose();
-                _flyout = null;
-            }
+            if (_promoteTimer != null) { _promoteTimer.Stop(); _promoteTimer.Dispose(); _promoteTimer = null; }
+            if (_menuTrimTimer != null) { _menuTrimTimer.Stop(); _menuTrimTimer.Dispose(); _menuTrimTimer = null; }
+            if (_contextMenu != null) { _contextMenu.Dispose(); _contextMenu = null; }
+            if (_flyout != null) { _flyout.Dispose(); _flyout = null; }
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _uiInvoker.Dispose();

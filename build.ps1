@@ -59,7 +59,7 @@ $sources = @(
     'src\NativeMethods.cs',
     'src\AppConfig.cs',
     'src\YamahaLogo.cs',
-    'src\YamahaClient.cs',
+    'src\NetworkAudioClient.cs',
     'src\WindowsMediaBridge.cs',
     'src\WindowsTheme.cs',
     'src\FlyoutWindow.cs',

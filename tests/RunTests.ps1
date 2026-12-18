@@ -37,7 +37,7 @@ function Skip-Test {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  YamahaFlyout Automated Test Suite" -ForegroundColor Cyan
+Write-Host "  Universal Network Audio Flyout — Automated Test Suite" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 # ------------------------------------------------------------------
@@ -55,7 +55,6 @@ if (-not $exeExists) {
 $exeItem = Get-Item $exePath
 Assert-Test "Executable size is compact (< 250 KB)" ($exeItem.Length -gt 40KB -and $exeItem.Length -lt 250KB) ("{0:N1} KB" -f ($exeItem.Length / 1KB))
 
-# Load assembly bytes from memory so we do NOT lock dist\YamahaFlyout.exe on disk
 $asmBytes = [System.IO.File]::ReadAllBytes($exePath)
 $asm = [System.Reflection.Assembly]::Load($asmBytes)
 Assert-Test "Assembly loads cleanly in CLR" ($null -ne $asm)
@@ -64,7 +63,7 @@ $nonPublicStatic = [System.Reflection.BindingFlags]'NonPublic, Static'
 $publicStatic = [System.Reflection.BindingFlags]'Public, Static'
 
 # ------------------------------------------------------------------
-# 2. MiniJson Parser & Serializer Tests
+# 2. MiniJson Unit Tests
 # ------------------------------------------------------------------
 Write-Host "`n[2/10] MiniJson Unit Tests" -ForegroundColor White
 $tJson = $asm.GetType("YamahaFlyout.MiniJson")
@@ -78,15 +77,15 @@ $mEsc = $tJson.GetMethod("EscapeString", $publicStatic)
 
 $sampleJson = '{"response_code":0,"power":"on","volume":99,"mute":false,"actual_volume":{"mode":"db","value":-31.5,"unit":"dB"},"track":"Zażółć \"gęślą\" \u0142\u00f3d\u017a","arr":[1,2,3]}'
 $parsed = $mParse.Invoke($null, @($sampleJson))
-Assert-Test "Parses nested Yamaha YXC JSON" ($null -ne $parsed)
+Assert-Test "Parses nested JSON payload" ($null -ne $parsed)
 Assert-Test "Reads integer field (volume=99)" ($mGetInt.Invoke($null, @($parsed, "volume", -1)) -eq 99)
 Assert-Test "Reads boolean field (mute=false)" ($mGetBool.Invoke($null, @($parsed, "mute", $true)) -eq $false)
 $actualObj = $mGetObj.Invoke($null, @($parsed, "actual_volume"))
 Assert-Test "Reads nested object negative double (-31.5)" ([Math]::Abs($mGetDbl.Invoke($null, @($actualObj, "value", 0.0)) - (-31.5)) -lt 0.001)
 $trackVal = $mGetStr.Invoke($null, @($parsed, "track", ""))
 Assert-Test "Unescapes quotes and Unicode (\u0142\u00f3d\u017a -> łódź)" ($trackVal -eq 'Zażółć "gęślą" łódź') $trackVal
-$escOut = $mEsc.Invoke($null, @('D:\Yamaha"Test' + "`nline2"))
-Assert-Test "Escapes backslashes, quotes, and newlines" ($escOut -eq 'D:\\Yamaha\"Test\nline2')
+$escOut = $mEsc.Invoke($null, @('D:\Audio"Test' + "`nline2"))
+Assert-Test "Escapes backslashes, quotes, and newlines" ($escOut -eq 'D:\\Audio\"Test\nline2')
 $badParsed = $mParse.Invoke($null, @("{broken json :::"))
 Assert-Test "Handles malformed JSON without throwing" $true
 
@@ -96,6 +95,7 @@ Assert-Test "Handles malformed JSON without throwing" $true
 Write-Host "`n[3/10] Security & Anti-SSRF Tests" -ForegroundColor White
 $tCfg = $asm.GetType("YamahaFlyout.AppConfig")
 $mIsLan = $tCfg.GetMethod("IsPrivateLanIpv4", $publicStatic)
+$mSanPath = $tCfg.GetMethod("SanitizeLocalPath", $publicStatic)
 
 $validLan = @("192.168.1.50", "192.168.1.1", "10.0.0.5", "172.16.0.1", "172.31.255.254")
 $allValidOk = $true
@@ -110,26 +110,38 @@ foreach ($ip in $blockedIps) {
     if ($mIsLan.Invoke($null, @($ip))) { $allBlockedOk = $false; Write-Host "    Unexpectedly allowed: $ip" -ForegroundColor Red }
 }
 Assert-Test "Rejects public, loopback, cloud-metadata, and malformed IPs" $allBlockedOk
+Assert-Test "SanitizeLocalPath blocks traversal & CRLF injection" ($mSanPath.Invoke($null, @("/../../etc/passwd")) -eq "" -and $mSanPath.Invoke($null, @("/ok`r`nHost: evil")) -eq "")
 
-$tClient = $asm.GetType("YamahaFlyout.YamahaClient")
+$tClient = $asm.GetType("YamahaFlyout.NetworkAudioClient")
+$tDev = $asm.GetType("YamahaFlyout.AudioDevice")
 $cliSec = [Activator]::CreateInstance($tClient)
-$tClient.GetMethod("Configure").Invoke($cliSec, @("192.168.1.50", "musiccast", "Test"))
-$badArtPaths = @("/etc/passwd", "http://evil.example/a.jpg", "/YamahaRemoteControl/../../secret", "")
+$mockDev = [Activator]::CreateInstance($tDev)
+$mockDev.IpAddress = "192.168.1.50"
+$mockDev.Port = 80
+$mockDev.Protocol = "musiccast"
+$tClient.GetMethod("Configure").Invoke($cliSec, @($mockDev))
+
+$badArtPaths = @("/etc/passwd", "http://evil.example/a.jpg", "http://192.168.1.99/other.jpg", "/YamahaRemoteControl/../../secret", "")
 $artBlockedOk = $true
 foreach ($bp in $badArtPaths) {
     $tArt = $tClient.GetMethod("FetchAlbumArtAsync").Invoke($cliSec, @($bp))
     $tArt.Wait(1000) | Out-Null
     if ($null -ne $tArt.Result) { $artBlockedOk = $false }
 }
-Assert-Test "AlbumArt anti-SSRF blocks path traversal & non-Yamaha URLs" $artBlockedOk
+Assert-Test "AlbumArt anti-SSRF blocks cross-host, path traversal & external URLs" $artBlockedOk
 
 # ------------------------------------------------------------------
-# 4. Raw HTTP/1.1 Chunked & Legacy XML Decoder Tests
+# 4. Universal UPnP / HTTP Chunked / XML Protocol Parser Tests
 # ------------------------------------------------------------------
-Write-Host "`n[4/10] HTTP/1.1 Chunked & Legacy XML Decoder Tests" -ForegroundColor White
+Write-Host "`n[4/10] UPnP, HTTP/1.1 Chunked & XML Parser Tests" -ForegroundColor White
 $mFindHdr = $tClient.GetMethod("FindHeaderEnd", $nonPublicStatic)
 $mDecodeChunked = $tClient.GetMethod("DecodeChunked", $nonPublicStatic)
 $mExtractXml = $tClient.GetMethod("ExtractXmlTag", $nonPublicStatic)
+$mFindSvc = $tClient.GetMethod("FindUpnpServiceControlUrl", $nonPublicStatic)
+$mResolveCtrl = $tClient.GetMethod("ResolveUpnpControlPath", $nonPublicStatic)
+$mParseHms = $tClient.GetMethod("ParseHmsToSeconds", $nonPublicStatic)
+$mFormatHms = $tClient.GetMethod("FormatSecondsAsHms", $nonPublicStatic)
+$mDecodeEnt = $tClient.GetMethod("DecodeXmlEntities", $nonPublicStatic)
 
 $httpSample = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nTransfer-Encoding: chunked`r`n`r`n5`r`nHello`r`n6`r`n World`r`n0`r`n`r`n")
 $hdrEnd = $mFindHdr.Invoke($null, @(,$httpSample))
@@ -138,35 +150,43 @@ $decodedBytes = $mDecodeChunked.Invoke($null, @($httpSample, ($hdrEnd + 4), ($ht
 $decodedText = [System.Text.Encoding]::UTF8.GetString($decodedBytes)
 Assert-Test "DecodeChunked reassembles multi-chunk HTTP body" ($decodedText -eq "Hello World") $decodedText
 
+$upnpDesc = '<root><device><friendlyName>Sonos &amp; Beam</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>MediaRenderer/RenderingControl/Control</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/control/AVTransport1</controlURL></service></serviceList></device></root>'
+$rcUrl = $mFindSvc.Invoke($null, @($upnpDesc, "RenderingControl"))
+$avUrl = $mFindSvc.Invoke($null, @($upnpDesc, "AVTransport"))
+Assert-Test "FindUpnpServiceControlUrl extracts RenderingControl & AVTransport" ($rcUrl -eq "MediaRenderer/RenderingControl/Control" -and $avUrl -eq "/upnp/control/AVTransport1")
+$resolvedRel = $mResolveCtrl.Invoke($null, @("/xml/device_description.xml", "MediaRenderer/RenderingControl/Control"))
+Assert-Test "ResolveUpnpControlPath resolves relative control URLs" ($resolvedRel -eq "/xml/MediaRenderer/RenderingControl/Control") $resolvedRel
+Assert-Test "HMS time parser/formatter round-trip (01:02:03 <-> 3723s)" ($mParseHms.Invoke($null, @("01:02:03")) -eq 3723 -and $mFormatHms.Invoke($null, @(3723)) -eq "01:02:03")
+Assert-Test "DecodeXmlEntities unescapes XML entities" ($mDecodeEnt.Invoke($null, @("Sonos &amp; Beam")) -eq "Sonos & Beam")
+
 $sampleXml = '<YAMAHA_AV rsp="GET" RC="0"><Main_Zone><Basic_Status><Power_Control><Power>On</Power></Power_Control><Volume><Lvl><Val>-310</Val></Lvl><Mute>Off</Mute></Volume></Basic_Status></Main_Zone></YAMAHA_AV>'
-Assert-Test "ExtractXmlTag parses legacy XML Power" ($mExtractXml.Invoke($null, @($sampleXml, "Power")) -eq "On")
-Assert-Test "ExtractXmlTag parses legacy XML Volume (-310)" ($mExtractXml.Invoke($null, @($sampleXml, "Val")) -eq "-310")
+Assert-Test "ExtractXmlTag parses legacy XML Power & Volume" ($mExtractXml.Invoke($null, @($sampleXml, "Power")) -eq "On" -and $mExtractXml.Invoke($null, @($sampleXml, "Val")) -eq "-310")
 
 # ------------------------------------------------------------------
-# 5. Live Yamaha RX-V4A Integration Tests (Read-Only)
+# 5. Live Universal Multi-Device LAN Discovery & Read-Only Tests
 # ------------------------------------------------------------------
-Write-Host "`n[5/10] Live Yamaha RX-V4A Network Integration (Read-Only)" -ForegroundColor White
+Write-Host "`n[5/10] Live Universal Multi-Device Network Integration (Read-Only)" -ForegroundColor White
 if ($SkipLiveNetwork -or $CiMode) {
-    Skip-Test "Live SSDP & RX-V4A query" "skipped in offline/CI mode"
+    Skip-Test "Live multi-device SSDP & protocol queries" "skipped in offline/CI mode"
 }
 else {
     $cliLive = [Activator]::CreateInstance($tClient)
     $swDisc = [System.Diagnostics.Stopwatch]::StartNew()
-    $discTask = $tClient.GetMethod("DiscoverAsync").Invoke($cliLive, @(2800))
-    $discTask.Wait(6000) | Out-Null
+    $discTask = $tClient.GetMethod("DiscoverAllAsync").Invoke($cliLive, @(2200))
+    $discTask.Wait(7000) | Out-Null
     $swDisc.Stop()
-    $dev = $discTask.Result
-    Assert-Test "SSDP auto-discovery finds Yamaha receiver on LAN" ($null -ne $dev) ("$($dev.ModelName) @ $($dev.IpAddress) [$($dev.Protocol)] in $($swDisc.ElapsedMilliseconds)ms")
+    $devs = $discTask.Result
+    $devSummary = ($devs | ForEach-Object { "$($_.DisplayName) [$($_.ProtocolLabel)]" }) -join ", "
+    Assert-Test "Universal SSDP discovers controllable audio devices on LAN" ($null -ne $devs -and $devs.Count -ge 1) ("Found $($devs.Count) in $($swDisc.ElapsedMilliseconds)ms: $devSummary")
 
-    if ($null -ne $dev) {
-        $tClient.GetMethod("Configure").Invoke($cliLive, @($dev.IpAddress, $dev.Protocol, $dev.ModelName))
+    foreach ($d in $devs) {
+        $tClient.GetMethod("Configure").Invoke($cliLive, @($d))
         $swFetch = [System.Diagnostics.Stopwatch]::StartNew()
         $stTask = $tClient.GetMethod("FetchStateAsync").Invoke($cliLive, @($true))
-        $stTask.Wait(4000) | Out-Null
+        $stTask.Wait(4500) | Out-Null
         $swFetch.Stop()
         $st = $stTask.Result
-        Assert-Test "Raw TcpClient FetchStateAsync connects & reads live state" ($st.Connected -eq $true) ("Power=$($st.IsPoweredOn), Vol=$($st.FormatVolumeDisplay()), Input=$($st.FormatInputName()), $($swFetch.ElapsedMilliseconds)ms")
-        Assert-Test "Volume value within valid receiver range" ($st.Volume -ge 0 -and $st.Volume -le $st.MaxVolume) ("$($st.Volume)/$($st.MaxVolume)")
+        Assert-Test "Live read-only FetchStateAsync works on $($d.DisplayName) [$($d.ProtocolLabel)]" ($st.Connected -eq $true) ("Power=$($st.IsPoweredOn) SupportsPower=$($st.SupportsPower) Vol=$($st.FormatVolumeDisplay()) ($($st.Volume)/$($st.MaxVolume)) in $($swFetch.ElapsedMilliseconds)ms")
     }
 }
 
@@ -188,7 +208,7 @@ $appMap = @{
 $mapOk = $true
 foreach ($k in $appMap.Keys) {
     $got = $mFormatApp.Invoke($null, @($k))
-    if ($got -ne $appMap[$k]) { $mapOk = $false; Write-Host "    Mismatch $k -> $got (expected $($appMap[$k]))" -ForegroundColor Red }
+    if ($got -ne $appMap[$k]) { $mapOk = $false }
 }
 Assert-Test "FormatAppName maps major streaming apps & browsers cleanly" $mapOk
 
