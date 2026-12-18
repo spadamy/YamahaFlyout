@@ -4,7 +4,7 @@
 
 A lightweight, native **Windows 11 Quick-Settings-style taskbar flyout** for controlling network-connected Yamaha MusicCast AV receivers, stereo amplifiers, soundbars, and speakers.
 
-Designed to feel like a built-in part of Windows 11: real DWM Acrylic translucency, live Windows Dark/Light mode and Accent Color matching, crisp **Segoe Fluent Icons**, and a monochrome Windows-style Yamaha tuning forks icon pinned directly on your taskbar next to the `^` chevron.
+Designed to feel like a built-in part of Windows 11: **two floating DWM Acrylic cards** (a Windows 11 SMTC media card with album art stacked above a Quick Settings control card), live Windows Dark/Light mode and Accent Color matching, crisp solid **Segoe Fluent Icons**, and a monochrome Windows-style Yamaha tuning forks icon pinned directly on your taskbar next to the `^` chevron.
 
 ---
 
@@ -12,10 +12,10 @@ Designed to feel like a built-in part of Windows 11: real DWM Acrylic translucen
 
 Strictly limited to everyday essentials:
 
-- **Power** — Turn receiver ON or switch to Standby with an accent-highlighted Fluent toggle.
-- **Play / Pause** — Control playback on MusicCast / Net-USB / Spotify Connect / Bluetooth / AirPlay sources with live track metadata.
-- **Previous / Next & Seeking** — Click `⏮` / `⏭` to skip tracks, **press and hold** to fast-rewind / fast-forward, or click the progress bar to seek when duration is reported.
-- **Volume & Mute** — Authentic Windows 11 Fluent slider (with hover/press thumb animation, mouse-wheel adjustment, and live dB / numeric readout) + dynamic speaker mute toggle.
+- **Power** — Turn receiver ON or switch to Standby via a native Windows 11 Quick Settings accent tile.
+- **Play / Pause** — Control playback on MusicCast / Net-USB / Spotify Connect / Bluetooth / AirPlay sources with live track title, artist, and rounded 64×64 album art.
+- **Previous / Next & Seeking** — Click solid `⏮` / `⏭` glyphs to skip tracks, **press and hold** to fast-rewind / fast-forward, or click the progress bar to seek when duration is reported.
+- **Volume & Mute** — Authentic Windows 11 Fluent slider (with hover/press thumb animation, mouse-wheel adjustment, and live dB / numeric readout), mute tile, and dynamic speaker button.
 
 ### Windows 11 Integration
 

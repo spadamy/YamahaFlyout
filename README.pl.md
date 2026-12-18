@@ -4,7 +4,7 @@
 
 Lekka, natywna aplikacja dla **Windows 11**, wyglądająca jak wbudowany panel szybkich ustawień / głośności systemu Windows, służąca do sterowania sieciowym amplitunerem Yamaha MusicCast.
 
-Wykorzystuje natywny efekt **DWM Acrylic**, automatycznie dopasowuje się do motywu **Ciemny / Jasny** oraz systemowego **koloru akcentu Windows**, używa ikon **Segoe Fluent Icons** i przypina windowsową ikonę trzech kamertonów Yamahy bezpośrednio na pasku zadań — **obok strzałki `^`**, a nie pod nią.
+Wykorzystuje układ **dwóch oddzielnych, lewitujących kart DWM Acrylic** identyczny z natywnym panelem Windows 11 (u góry karta odtwarzacza z okładką albumu 64×64 i pełnymi białymi ikonami `⏮ ▶ ⏭`, na dole karta szybkich ustawień z kafelkami w kolorze akcentu systemu, suwakiem głośności i dolnym paskiem z zębatką). Przypina windowsową ikonę trzech kamertonów Yamahy bezpośrednio na pasku zadań — **obok strzałki `^`**, a nie pod nią.
 
 ---
 
@@ -12,10 +12,10 @@ Wykorzystuje natywny efekt **DWM Acrylic**, automatycznie dopasowuje się do mot
 
 Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 
-- **Włączanie / Czuwanie** — przycisk zasilania w stylu Windows 11 z podświetleniem w kolorze akcentu systemu.
-- **Pauzowanie / Wznawianie** — sterowanie odtwarzaniem (`Play / Pause`) ze źródeł MusicCast / Spotify / Bluetooth / AirPlay / USB wraz z nazwą utworu.
+- **Włączanie / Czuwanie** — kafelek zasilania w stylu Windows 11 Quick Settings podświetlony kolorem akcentu systemu.
+- **Pauzowanie / Wznawianie** — sterowanie odtwarzaniem (`Play / Pause`) ze źródeł MusicCast / Spotify / Bluetooth / AirPlay / USB wraz z tytułem, wykonawcą i okładką albumu.
 - **Przewijanie** — krótkie kliknięcie `⏮` / `⏭` przełącza utwory, **przytrzymanie** przewija w tył/przód, a pasek postępu (gdy źródło podaje czas trwania) pozwala przeskakiwać w czasie.
-- **Zmiana głośności i wyciszanie** — natywny suwak głośności w stylu WinUI 3 (z obsługą rolki myszy i odczytem w dB) oraz dynamiczna ikona głośnika do wyciszania.
+- **Zmiana głośności i wyciszanie** — natywny suwak głośności w stylu WinUI 3 (z obsługą rolki myszy i odczytem w dB), kafelek wyciszenia oraz dynamiczna ikona głośnika.
 
 ### Integracja z Windows 11
 

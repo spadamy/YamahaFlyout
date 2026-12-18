@@ -35,6 +35,8 @@ namespace YamahaFlyout
         public string Track { get; set; }
         public string Artist { get; set; }
         public string Album { get; set; }
+        public string AlbumArtUrl { get; set; }
+        public int AlbumArtId { get; set; }
         public int PlayTimeSec { get; set; }
         public int TotalTimeSec { get; set; }
         public bool CanSeek { get; set; }
@@ -51,6 +53,7 @@ namespace YamahaFlyout
             Track = "";
             Artist = "";
             Album = "";
+            AlbumArtUrl = "";
         }
 
         public bool IsPlaying
@@ -189,6 +192,12 @@ namespace YamahaFlyout
 
         [DataMember(Name = "track")]
         public string Track { get; set; }
+
+        [DataMember(Name = "albumart_url")]
+        public string AlbumArtUrl { get; set; }
+
+        [DataMember(Name = "albumart_id")]
+        public int AlbumArtId { get; set; }
 
         [DataMember(Name = "attribute")]
         public long Attribute { get; set; }
@@ -474,6 +483,8 @@ namespace YamahaFlyout
                             state.Track = play.Track ?? "";
                             state.Artist = play.Artist ?? "";
                             state.Album = play.Album ?? "";
+                            state.AlbumArtUrl = play.AlbumArtUrl ?? "";
+                            state.AlbumArtId = play.AlbumArtId;
                             state.PlayTimeSec = play.PlayTime > 0 ? play.PlayTime : 0;
                             state.TotalTimeSec = play.TotalTime > 0 ? play.TotalTime : 0;
                             // YXC attribute bit 24 (0x01000000) or total_time > 0 indicates time seeking availability
@@ -673,6 +684,51 @@ namespace YamahaFlyout
                     return true;
                 }
                 catch { return false; }
+            });
+        }
+
+        public async Task<byte[]> FetchAlbumArtAsync(string albumArtUrl)
+        {
+            string ip = IpAddress;
+            if (string.IsNullOrEmpty(ip) || string.IsNullOrEmpty(albumArtUrl)) return null;
+
+            string trimmed = albumArtUrl.Trim();
+            if (!trimmed.StartsWith("/YamahaRemoteControl/", StringComparison.OrdinalIgnoreCase) || trimmed.Contains(".."))
+            {
+                return null;
+            }
+
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create("http://" + ip + trimmed);
+                    req.Method = "GET";
+                    req.Timeout = 2500;
+                    req.ReadWriteTimeout = 2500;
+                    req.KeepAlive = false;
+                    req.Proxy = null;
+
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var stream = resp.GetResponseStream())
+                    using (var ms = new MemoryStream())
+                    {
+                        byte[] buf = new byte[8192];
+                        int total = 0;
+                        int read;
+                        while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            total += read;
+                            if (total > 2 * 1024 * 1024) return null; // 2 MB cap
+                            ms.Write(buf, 0, read);
+                        }
+                        return ms.ToArray();
+                    }
+                }
+                catch
+                {
+                    return null;
+                }
             });
         }
 

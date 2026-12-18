@@ -48,7 +48,8 @@ namespace YamahaFlyout
                 _client,
                 _config,
                 () => { var ignored = DiscoverReceiverAsync(true); },
-                OnStateUpdated);
+                OnStateUpdated,
+                OpenMenuAtPoint);
 
             _lastLightTaskbar = WindowsTheme.ReadSystemUsesLightTheme();
 
@@ -62,11 +63,16 @@ namespace YamahaFlyout
             };
             _menu.Opened += (s, e) =>
             {
+                _flyout.SetMenuOpen(true);
                 if (_menu.IsHandleCreated)
                 {
                     int corner = NativeMethods.DWMWCP_ROUND;
                     NativeMethods.DwmSetWindowAttribute(_menu.Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
                 }
+            };
+            _menu.Closed += (s, e) =>
+            {
+                _flyout.SetMenuOpen(false);
             };
 
             var miOpen = new ToolStripMenuItem("Otwórz sterowanie Yamaha");
@@ -166,6 +172,12 @@ namespace YamahaFlyout
         public void ShowFlyoutFromSecondInstance()
         {
             System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => ToggleFlyout(true)));
+        }
+
+        private void OpenMenuAtPoint(System.Drawing.Point screenPoint)
+        {
+            _flyout.SetMenuOpen(true);
+            _menu.Show(screenPoint, ToolStripDropDownDirection.AboveLeft);
         }
 
         private async Task StartupConnectAsync(bool showOnStart)
