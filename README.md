@@ -13,8 +13,8 @@ Designed to feel like a built-in part of Windows 11: **two floating frosted-glas
 Strictly limited to everyday essentials:
 
 - **Power** — Turn receiver ON or switch to Standby via a native Windows 11 Quick Settings accent tile.
-- **Play / Pause** — Control playback on MusicCast / Net-USB / Spotify Connect / Bluetooth / AirPlay sources with live track title, artist, and rounded 64×64 album art.
-- **Previous / Next & Seeking** — Click solid `⏮` / `⏭` glyphs to skip tracks, **press and hold** to fast-rewind / fast-forward, or click the progress bar to seek when duration is reported.
+- **Play / Pause** — Smart hybrid playback control: shows live track title, artist, and rounded 64×64 album art from **Yamaha MusicCast** (*Spotify Connect, AirPlay, Bluetooth, TIDAL, Qobuz, USB*) **and automatically detects Windows streaming apps via SMTC** (*Spotify, YouTube / YouTube Music in Opera/Chrome/Edge/Firefox, Apple Music, TIDAL, SoundCloud, VLC*) when your receiver is on a PC input like `HDMI`.
+- **Previous / Next & Seeking** — Click solid `⏮` / `⏭` glyphs to skip tracks, **press and hold** to fast-rewind / fast-forward (or scrub ±5 s on Windows streaming apps), or click/drag the live progress bar to seek.
 - **Volume & Mute** — Authentic Windows 11 Fluent slider (with hover/press thumb animation, mouse-wheel adjustment, and live dB / numeric readout), mute tile, and dynamic speaker button.
 
 ### Windows 11 Integration

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <ApplicationManifest>src\app.manifest</ApplicationManifest>
@@ -19,6 +19,7 @@
     <Compile Include="src\AppConfig.cs" />
     <Compile Include="src\YamahaLogo.cs" />
     <Compile Include="src\YamahaClient.cs" />
+    <Compile Include="src\WindowsMediaBridge.cs" />
     <Compile Include="src\WindowsTheme.cs" />
     <Compile Include="src\FlyoutWindow.cs" />
     <Compile Include="src\FluentContextMenu.cs" />

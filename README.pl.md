@@ -13,8 +13,8 @@ Wykorzystuje układ **dwóch oddzielnych, półprzezroczystych kart Acrylic (efe
 Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 
 - **Włączanie / Czuwanie** — kafelek zasilania w stylu Windows 11 Quick Settings podświetlony kolorem akcentu systemu.
-- **Pauzowanie / Wznawianie** — sterowanie odtwarzaniem (`Play / Pause`) ze źródeł MusicCast / Spotify / Bluetooth / AirPlay / USB wraz z tytułem, wykonawcą i okładką albumu.
-- **Przewijanie** — krótkie kliknięcie `⏮` / `⏭` przełącza utwory, **przytrzymanie** przewija w tył/przód, a pasek postępu (gdy źródło podaje czas trwania) pozwala przeskakiwać w czasie.
+- **Pauzowanie / Wznawianie (hybrydowe Yamaha + Windows SMTC)** — automatycznie wyświetla tytuł, wykonawcę, okładkę `64×64` i steruje odtwarzaniem zarówno z **Yamaha MusicCast** (*Spotify Connect, AirPlay, Bluetooth, TIDAL, USB*), jak i z **platform streamingowych na komputerze** (*Spotify, YouTube / YouTube Music w Operze/Chrome/Edge, Apple Music, TIDAL, SoundCloud, VLC*), gdy amplituner gra przez `HDMI`.
+- **Przewijanie** — krótkie kliknięcie `⏮` / `⏭` przełącza utwory, **przytrzymanie** przewija w tył/przód (na platformach Windows co ±5 s), a pasek postępu pozwala przeskakiwać w dowolne miejsce utworu.
 - **Zmiana głośności i wyciszanie** — natywny suwak głośności w stylu WinUI 3 (z obsługą rolki myszy i odczytem w dB), kafelek wyciszenia oraz dynamiczna ikona głośnika.
 
 ### Integracja z Windows 11

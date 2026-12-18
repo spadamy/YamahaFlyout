@@ -303,12 +303,14 @@ namespace YamahaFlyout
         private readonly Action _requestDiscovery;
         private readonly Action<YamahaState> _onStateUpdated;
         private readonly Action<Point> _openSettingsMenu;
+        private readonly WindowsMediaBridge _winMedia;
 
         private readonly ControlCardForm _controlCard;
         private readonly MediaCardForm _mediaCard;
 
         private WindowsTheme _theme;
         private YamahaState _state;
+        private WindowsMediaSnapshot _winSnap;
         private bool _isDiscovering;
         private bool _suppressDismissForMenu;
         private DateTime _lastDeactivatedUtc = DateTime.MinValue;
@@ -351,7 +353,9 @@ namespace YamahaFlyout
             _requestDiscovery = requestDiscovery;
             _onStateUpdated = onStateUpdated;
             _openSettingsMenu = openSettingsMenu;
+            _winMedia = new WindowsMediaBridge();
             _state = new YamahaState();
+            _winSnap = new WindowsMediaSnapshot();
             _theme = WindowsTheme.ReadCurrent();
 
             _openPollTimer = new Timer { Interval = 1300 };
@@ -529,14 +533,33 @@ namespace YamahaFlyout
             HideFlyout();
         }
 
+        internal bool UseWindowsMediaSource()
+        {
+            if (_winSnap == null || !_winSnap.HasSession) return false;
+
+            // If Yamaha itself is actively playing on a NetUSB/MusicCast source (e.g. Spotify Connect / Bluetooth),
+            // prioritize Yamaha's own metadata and transport controls.
+            bool yamahaOwnActive = _state.Connected && _state.IsPoweredOn && _state.IsNetUsbInput() &&
+                (!string.IsNullOrEmpty(_state.Track) || _state.IsPlaying ||
+                 string.Equals(_state.PlaybackStatus, "pause", StringComparison.OrdinalIgnoreCase));
+
+            return !yamahaOwnActive;
+        }
+
         private async Task RefreshStateAsync()
         {
             if (_pollInFlight || _disposed) return;
             _pollInFlight = true;
             try
             {
-                YamahaState next = await _client.FetchStateAsync(true);
+                Task<YamahaState> yamahaTask = _client.FetchStateAsync(true);
+                Task<WindowsMediaSnapshot> winTask = _winMedia.QueryAsync();
+                await Task.WhenAll(yamahaTask, winTask);
+
                 if (_disposed) return;
+
+                YamahaState next = yamahaTask.Result;
+                WindowsMediaSnapshot winNext = winTask.Result ?? new WindowsMediaSnapshot();
 
                 // Preserve user slider position during active drag / short lock window
                 if (DateTime.UtcNow < _suppressVolumeSyncUntilUtc || _controlCard.IsSliderDragging)
@@ -546,12 +569,13 @@ namespace YamahaFlyout
                 }
 
                 _state = next;
+                _winSnap = winNext;
                 RedrawBoth();
                 if (_onStateUpdated != null) _onStateUpdated(next);
 
                 if (IsVisible)
                 {
-                    var artTask = UpdateAlbumArtIfNeededAsync(next);
+                    var artTask = UpdateAlbumArtIfNeededAsync();
                 }
             }
             finally
@@ -560,23 +584,37 @@ namespace YamahaFlyout
             }
         }
 
-        private async Task UpdateAlbumArtIfNeededAsync(YamahaState st)
+        private async Task UpdateAlbumArtIfNeededAsync()
         {
-            if (st == null || !st.Connected || !st.IsPoweredOn || string.IsNullOrEmpty(st.AlbumArtUrl))
+            bool useWin = UseWindowsMediaSource();
+            string key = "";
+            byte[] bytes = null;
+
+            if (useWin)
             {
-                if (_lastArtKey != "")
+                key = _winSnap.ThumbnailKey ?? "";
+                if (string.IsNullOrEmpty(key))
                 {
-                    DisposeAlbumArt();
-                    RedrawBoth();
+                    if (_lastArtKey != "") { DisposeAlbumArt(); RedrawBoth(); }
+                    return;
                 }
-                return;
+                if (string.Equals(_lastArtKey, key, StringComparison.Ordinal)) return;
+                _lastArtKey = key;
+                bytes = await _winMedia.FetchThumbnailBytesAsync();
+            }
+            else
+            {
+                if (_state == null || !_state.Connected || !_state.IsPoweredOn || string.IsNullOrEmpty(_state.AlbumArtUrl))
+                {
+                    if (_lastArtKey != "") { DisposeAlbumArt(); RedrawBoth(); }
+                    return;
+                }
+                key = "yamaha|" + _state.AlbumArtUrl + "|" + _state.AlbumArtId.ToString(CultureInfo.InvariantCulture);
+                if (string.Equals(_lastArtKey, key, StringComparison.Ordinal)) return;
+                _lastArtKey = key;
+                bytes = await _client.FetchAlbumArtAsync(_state.AlbumArtUrl);
             }
 
-            string key = st.AlbumArtUrl + "|" + st.AlbumArtId.ToString(CultureInfo.InvariantCulture);
-            if (string.Equals(_lastArtKey, key, StringComparison.Ordinal)) return;
-            _lastArtKey = key;
-
-            byte[] bytes = await _client.FetchAlbumArtAsync(st.AlbumArtUrl);
             if (_disposed || !IsVisible) return;
 
             DisposeAlbumArtOnlyBitmap();
@@ -593,7 +631,14 @@ namespace YamahaFlyout
                         {
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                             g.SmoothingMode = SmoothingMode.AntiAlias;
-                            g.DrawImage(raw, 0, 0, sz, sz);
+
+                            // Center-crop (cover) so 16:9 YouTube thumbnails fill the 64x64 square cleanly without stretching
+                            int srcW = raw.Width;
+                            int srcH = raw.Height;
+                            int cropSize = Math.Min(srcW, srcH);
+                            int cropX = (srcW - cropSize) / 2;
+                            int cropY = (srcH - cropSize) / 2;
+                            g.DrawImage(raw, new Rectangle(0, 0, sz, sz), new Rectangle(cropX, cropY, cropSize, cropSize), GraphicsUnit.Pixel);
                         }
                         _cachedArt = scaled;
                     }
@@ -633,6 +678,7 @@ namespace YamahaFlyout
         }
 
         internal YamahaState CurrentState { get { return _state; } }
+        internal WindowsMediaSnapshot CurrentWinMedia { get { return _winSnap; } }
         internal AppConfig Config { get { return _config; } }
         internal bool IsDiscovering { get { return _isDiscovering; } }
         internal Bitmap CachedArt { get { return _cachedArt; } }
@@ -661,6 +707,18 @@ namespace YamahaFlyout
 
         internal async Task TogglePlayPauseAsync()
         {
+            if (UseWindowsMediaSource())
+            {
+                _winSnap.IsPlaying = !_winSnap.IsPlaying;
+                _winSnap.PlaybackStatus = _winSnap.IsPlaying ? "play" : "pause";
+                RedrawBoth();
+
+                await _winMedia.TogglePlayPauseAsync();
+                await Task.Delay(220);
+                await RefreshStateAsync();
+                return;
+            }
+
             if (!_state.Connected || !_state.IsPoweredOn) return;
             _state.PlaybackStatus = _state.IsPlaying ? "pause" : "play";
             RedrawBoth();
@@ -672,6 +730,21 @@ namespace YamahaFlyout
 
         internal async Task SendPlaybackCommandAsync(string cmd, bool refreshAfter)
         {
+            if (UseWindowsMediaSource())
+            {
+                if (cmd == "previous") await _winMedia.SkipPreviousAsync();
+                else if (cmd == "next") await _winMedia.SkipNextAsync();
+                else if (cmd == "fast_reverse_start") await _winMedia.NudgeSecondsAsync(-5);
+                else if (cmd == "fast_forward_start") await _winMedia.NudgeSecondsAsync(5);
+
+                if (refreshAfter)
+                {
+                    await Task.Delay(240);
+                    await RefreshStateAsync();
+                }
+                return;
+            }
+
             if (!_state.Connected || !_state.IsPoweredOn) return;
             await _client.SetPlaybackAsync(cmd);
             if (refreshAfter)
@@ -683,6 +756,16 @@ namespace YamahaFlyout
 
         internal async Task SeekToPositionAsync(int seconds)
         {
+            if (UseWindowsMediaSource())
+            {
+                _winSnap.PositionSec = seconds;
+                RedrawBoth();
+                await _winMedia.SeekSecondsAsync(seconds);
+                await Task.Delay(200);
+                await RefreshStateAsync();
+                return;
+            }
+
             if (!_state.Connected || !_state.IsPoweredOn) return;
             _state.PlayTimeSec = seconds;
             RedrawBoth();
@@ -901,8 +984,12 @@ namespace YamahaFlyout
 
         public bool UpdateLayoutGeometry(YamahaState st, bool isDiscovering, Bitmap art)
         {
+            bool useWin = _ctrl.UseWindowsMediaSource();
+            WindowsMediaSnapshot wm = _ctrl.CurrentWinMedia;
             bool powerOn = st.Connected && st.IsPoweredOn;
-            bool showSeek = powerOn && st.CanSeek && st.TotalTimeSec > 0;
+            bool showSeek = useWin
+                ? (wm.CanSeek && wm.DurationSec > 0)
+                : (powerOn && st.CanSeek && st.TotalTimeSec > 0);
             int targetH = S(showSeek ? 214 : 182);
             int targetW = S(360);
             bool changed = (Width != targetW || Height != targetH);
@@ -927,7 +1014,7 @@ namespace YamahaFlyout
                 ? new RectangleF(Sf(16), Sf(118), targetW - Sf(32), Sf(24))
                 : RectangleF.Empty;
 
-            _rcRetry = (!st.Connected && !isDiscovering)
+            _rcRetry = (!st.Connected && !isDiscovering && !useWin)
                 ? new RectangleF(Sf(16), Sf(72), Sf(250), Sf(24))
                 : RectangleF.Empty;
 
@@ -942,7 +1029,9 @@ namespace YamahaFlyout
         protected override void OnRenderCard(Graphics g, int w, int h)
         {
             YamahaState st = _ctrl.CurrentState;
-            bool powerOn = st.Connected && st.IsPoweredOn;
+            WindowsMediaSnapshot wm = _ctrl.CurrentWinMedia;
+            bool useWin = _ctrl.UseWindowsMediaSource();
+            bool mediaActive = useWin || (st.Connected && st.IsPoweredOn);
             Bitmap art = _ctrl.CachedArt;
 
             // Row 1: Front-facing speaker logo
@@ -953,7 +1042,7 @@ namespace YamahaFlyout
             float artX = w - Sf(16) - artSize;
             float artY = Sf(46);
             var artRect = new RectangleF(artX, artY, artSize, artSize);
-            if (powerOn && art != null)
+            if (mediaActive && art != null)
             {
                 using (var clipPath = MakeRoundedRect(artRect, Sf(6)))
                 {
@@ -973,8 +1062,9 @@ namespace YamahaFlyout
             // Optional seek bar track & knob
             if (!_rcSeekHit.IsEmpty)
             {
-                int total = Math.Max(1, st.TotalTimeSec);
-                int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, st.PlayTimeSec));
+                int total = Math.Max(1, useWin ? wm.DurationSec : st.TotalTimeSec);
+                int curPos = useWin ? wm.PositionSec : st.PlayTimeSec;
+                int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, curPos));
                 float ratio = (float)cur / total;
                 float barY = Sf(125);
                 float barH = Sf(3);
@@ -996,25 +1086,37 @@ namespace YamahaFlyout
             }
 
             // Row 3: Transport button hover highlights (glyphs rendered via ClearType DrawThemeTextEx below)
-            DrawTransportHover(g, _rcPrev, 1, powerOn);
-            DrawTransportHover(g, _rcPlay, 2, powerOn);
-            DrawTransportHover(g, _rcNext, 3, powerOn);
+            DrawTransportHover(g, _rcPrev, 1, mediaActive);
+            DrawTransportHover(g, _rcPlay, 2, mediaActive);
+            DrawTransportHover(g, _rcNext, 3, mediaActive);
         }
 
         protected override void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h)
         {
             YamahaState st = _ctrl.CurrentState;
+            WindowsMediaSnapshot wm = _ctrl.CurrentWinMedia;
+            bool useWin = _ctrl.UseWindowsMediaSource();
             bool connected = st.Connected;
             bool powerOn = connected && st.IsPoweredOn;
+            bool mediaActive = useWin || powerOn;
             bool isDiscovering = _ctrl.IsDiscovering;
 
             string model = string.IsNullOrEmpty(st.ModelName) ? "Yamaha" : st.ModelName;
             string fullName = model.StartsWith("Yamaha", StringComparison.OrdinalIgnoreCase) ? model : ("Yamaha " + model);
             string inp = st.FormatInputName();
 
-            string sourceText = (!connected || !powerOn || string.IsNullOrEmpty(inp))
-                ? fullName
-                : (fullName + " • " + inp);
+            string sourceText;
+            if (useWin)
+            {
+                string app = string.IsNullOrEmpty(wm.AppDisplayName) ? "Windows" : wm.AppDisplayName;
+                sourceText = connected ? (app + " • " + fullName) : app;
+            }
+            else
+            {
+                sourceText = (!connected || !powerOn || string.IsNullOrEmpty(inp))
+                    ? fullName
+                    : (fullName + " • " + inp);
+            }
 
             const uint leftFlags = NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
             const uint centerGlyphFlags = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOCLIP | NativeMethods.DT_NOPREFIX;
@@ -1024,7 +1126,12 @@ namespace YamahaFlyout
 
             string titleText;
             string subText;
-            if (!connected)
+            if (useWin)
+            {
+                titleText = !string.IsNullOrEmpty(wm.Title) ? wm.Title : wm.AppDisplayName;
+                subText = !string.IsNullOrEmpty(wm.Artist) ? wm.Artist : FormatPlaybackStatus(wm.PlaybackStatus);
+            }
+            else if (!connected)
             {
                 titleText = isDiscovering ? "Szukanie w sieci..." : "Brak połączenia";
                 subText = isDiscovering ? "Wykrywanie amplitunera Yamaha" : "Kliknij, aby wyszukać ponownie";
@@ -1049,13 +1156,14 @@ namespace YamahaFlyout
             NativeMethods.DrawGlassText(hTheme, memDc, _hfTitle, titleText, Theme.TextPrimary,
                 new NativeMethods.RECT(S(16), S(54), textRight, S(78)), leftFlags);
             NativeMethods.DrawGlassText(hTheme, memDc, _hfArtist, subText,
-                (!connected && !isDiscovering) ? Theme.Accent : Theme.TextSecondary,
+                (!useWin && !connected && !isDiscovering) ? Theme.Accent : Theme.TextSecondary,
                 new NativeMethods.RECT(S(16), S(78), textRight, S(98)), leftFlags);
 
             if (!_rcSeekHit.IsEmpty)
             {
-                int total = Math.Max(1, st.TotalTimeSec);
-                int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, st.PlayTimeSec));
+                int total = Math.Max(1, useWin ? wm.DurationSec : st.TotalTimeSec);
+                int curPos = useWin ? wm.PositionSec : st.PlayTimeSec;
+                int cur = _isSeekDragging ? _seekDragSec : Math.Max(0, Math.Min(total, curPos));
                 NativeMethods.DrawGlassText(hTheme, memDc, _hfTime, FormatTime(cur), Theme.TextMuted,
                     new NativeMethods.RECT(S(16), S(132), w / 2, S(148)),
                     NativeMethods.DT_LEFT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
@@ -1064,9 +1172,10 @@ namespace YamahaFlyout
                     NativeMethods.DT_RIGHT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
             }
 
-            Color iconFg = powerOn ? Theme.TextPrimary : Theme.TextMuted;
+            bool isPlaying = useWin ? wm.IsPlaying : st.IsPlaying;
+            Color iconFg = mediaActive ? Theme.TextPrimary : Theme.TextMuted;
             NativeMethods.DrawGlassText(hTheme, memDc, _hfIconSkip, "\uF8AC", iconFg, ToRect(_rcPrev), centerGlyphFlags);
-            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconPlay, st.IsPlaying ? "\uF8AE" : "\uF5B0", iconFg, ToRect(_rcPlay), centerGlyphFlags);
+            NativeMethods.DrawGlassText(hTheme, memDc, _hfIconPlay, isPlaying ? "\uF8AE" : "\uF5B0", iconFg, ToRect(_rcPlay), centerGlyphFlags);
             NativeMethods.DrawGlassText(hTheme, memDc, _hfIconSkip, "\uF8AD", iconFg, ToRect(_rcNext), centerGlyphFlags);
         }
 
@@ -1093,7 +1202,15 @@ namespace YamahaFlyout
             float barX = Sf(16);
             float barW = Math.Max(1f, Width - Sf(32));
             float ratio = Math.Max(0f, Math.Min(1f, (x - barX) / barW));
-            return (int)Math.Round(ratio * Math.Max(1, _ctrl.CurrentState.TotalTimeSec));
+            int total = _ctrl.UseWindowsMediaSource()
+                ? _ctrl.CurrentWinMedia.DurationSec
+                : _ctrl.CurrentState.TotalTimeSec;
+            return (int)Math.Round(ratio * Math.Max(1, total));
+        }
+
+        private bool IsMediaControlActive()
+        {
+            return _ctrl.UseWindowsMediaSource() || (_ctrl.CurrentState.Connected && _ctrl.CurrentState.IsPoweredOn);
         }
 
         private void OnCardMouseMove(object sender, MouseEventArgs e)
@@ -1109,7 +1226,7 @@ namespace YamahaFlyout
             if (next != _hoverId)
             {
                 _hoverId = next;
-                bool active = next == 5 || (_ctrl.CurrentState.Connected && _ctrl.CurrentState.IsPoweredOn && next != 0);
+                bool active = next == 5 || (IsMediaControlActive() && next != 0);
                 Cursor = active ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
@@ -1121,17 +1238,18 @@ namespace YamahaFlyout
             int id = HitTest(e.Location);
             _pressedId = id;
 
-            if (id == 4 && _ctrl.CurrentState.Connected && _ctrl.CurrentState.IsPoweredOn)
+            if (id == 4 && IsMediaControlActive())
             {
                 _isSeekDragging = true;
                 _seekDragSec = PointToSeekSeconds(e.X);
                 Capture = true;
             }
-            else if ((id == 1 || id == 3) && _ctrl.CurrentState.Connected && _ctrl.CurrentState.IsPoweredOn)
+            else if ((id == 1 || id == 3) && IsMediaControlActive())
             {
                 _holdDir = id == 1 ? "rev" : "ffw";
                 _isFastSeeking = false;
                 _holdTimer.Stop();
+                _holdTimer.Interval = 450;
                 _holdTimer.Start();
             }
             Invalidate();
@@ -1178,11 +1296,24 @@ namespace YamahaFlyout
 
         private async Task OnHoldTickAsync()
         {
-            _holdTimer.Stop();
-            if (string.IsNullOrEmpty(_holdDir)) return;
+            if (string.IsNullOrEmpty(_holdDir))
+            {
+                _holdTimer.Stop();
+                return;
+            }
             _isFastSeeking = true;
             string cmd = _holdDir == "rev" ? "fast_reverse_start" : "fast_forward_start";
-            await _ctrl.SendPlaybackCommandAsync(cmd, false);
+            if (_ctrl.UseWindowsMediaSource())
+            {
+                // Continuously scrub -5s / +5s while button is held on Spotify / YouTube / browsers
+                _holdTimer.Interval = 350;
+                await _ctrl.SendPlaybackCommandAsync(cmd, true);
+            }
+            else
+            {
+                _holdTimer.Stop();
+                await _ctrl.SendPlaybackCommandAsync(cmd, false);
+            }
         }
 
         private async Task CancelHoldIfActiveAsync()

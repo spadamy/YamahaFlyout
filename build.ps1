@@ -22,11 +22,17 @@ if (-not (Test-Path $icon)) {
 $outExe = Join-Path $distDir 'YamahaFlyout.exe'
 $manifest = Join-Path $root 'src\app.manifest'
 
+$winMetaDir = Join-Path $env:SystemRoot 'System32\WinMetadata'
+
 $refs = @(
     (Join-Path $fwDir 'System.dll'),
     (Join-Path $fwDir 'System.Core.dll'),
     (Join-Path $fwDir 'System.Drawing.dll'),
-    (Join-Path $fwDir 'System.Windows.Forms.dll')
+    (Join-Path $fwDir 'System.Runtime.dll'),
+    (Join-Path $fwDir 'System.Windows.Forms.dll'),
+    (Join-Path $winMetaDir 'Windows.Foundation.winmd'),
+    (Join-Path $winMetaDir 'Windows.Media.winmd'),
+    (Join-Path $winMetaDir 'Windows.Storage.winmd')
 )
 
 $argsList = @(
@@ -55,6 +61,7 @@ $sources = @(
     'src\AppConfig.cs',
     'src\YamahaLogo.cs',
     'src\YamahaClient.cs',
+    'src\WindowsMediaBridge.cs',
     'src\WindowsTheme.cs',
     'src\FlyoutWindow.cs',
     'src\FluentContextMenu.cs',

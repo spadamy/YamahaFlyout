@@ -57,6 +57,29 @@ namespace YamahaFlyout
             get { return string.Equals(PlaybackStatus, "play", StringComparison.OrdinalIgnoreCase); }
         }
 
+        public bool IsNetUsbInput()
+        {
+            string raw = (ActiveInput ?? "").Trim().ToLowerInvariant();
+            switch (raw)
+            {
+                case "spotify":
+                case "airplay":
+                case "bluetooth":
+                case "net_radio":
+                case "usb":
+                case "server":
+                case "tidal":
+                case "qobuz":
+                case "deezer":
+                case "amazon_music":
+                case "napster":
+                case "mc_link":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public string FormatVolumeDisplay()
         {
             if (IsMuted) return "Wycisz.";
