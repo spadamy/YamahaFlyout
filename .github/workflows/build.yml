@@ -24,6 +24,10 @@ jobs:
           "$hash  YamahaFlyout.exe" | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
 
+      - name: Run automated tests (CI mode)
+        shell: pwsh
+        run: .\tests\RunTests.ps1 -CiMode
+
       - name: Verify .NET 8 SDK build
         shell: pwsh
         run: dotnet build YamahaFlyout.csproj -c Release
