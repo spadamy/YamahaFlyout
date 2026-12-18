@@ -321,6 +321,10 @@ namespace YamahaFlyout
         private readonly Timer _slideAnimTimer;
 
         private DateTime _suppressVolumeSyncUntilUtc = DateTime.MinValue;
+        private DateTime _suppressPlaybackSyncUntilUtc = DateTime.MinValue;
+        private bool _expectedIsPlaying;
+        private bool _expectedWasWinMedia;
+        private int _stateGeneration;
         private DateTime _lastVolumeSendUtc = DateTime.MinValue;
         private int _pendingVolumeToSend = -1;
         private bool _pollInFlight;
@@ -550,6 +554,7 @@ namespace YamahaFlyout
         {
             if (_pollInFlight || _disposed) return;
             _pollInFlight = true;
+            int startGen = _stateGeneration;
             try
             {
                 Task<YamahaState> yamahaTask = _client.FetchStateAsync(true);
@@ -557,6 +562,9 @@ namespace YamahaFlyout
                 await Task.WhenAll(yamahaTask, winTask);
 
                 if (_disposed) return;
+
+                // Discard stale poll results if the user triggered a command while this request was in flight
+                if (startGen != _stateGeneration) return;
 
                 YamahaState next = yamahaTask.Result;
                 WindowsMediaSnapshot winNext = winTask.Result ?? new WindowsMediaSnapshot();
@@ -566,6 +574,33 @@ namespace YamahaFlyout
                 {
                     next.Volume = _state.Volume;
                     next.IsMuted = _state.IsMuted;
+                }
+
+                // Prevent Play/Pause icon from flickering back while Spotify/SMTC or Yamaha settles (400-1200ms)
+                if (DateTime.UtcNow < _suppressPlaybackSyncUntilUtc)
+                {
+                    bool reportedMatchesExpected = _expectedWasWinMedia
+                        ? (winNext.HasSession && winNext.IsPlaying == _expectedIsPlaying)
+                        : (next.IsPlaying == _expectedIsPlaying);
+
+                    if (reportedMatchesExpected)
+                    {
+                        _suppressPlaybackSyncUntilUtc = DateTime.MinValue;
+                    }
+                    else
+                    {
+                        string expectedStatus = _expectedIsPlaying ? "play" : "pause";
+                        if (_expectedWasWinMedia && winNext.HasSession)
+                        {
+                            winNext.IsPlaying = _expectedIsPlaying;
+                            winNext.PlaybackStatus = expectedStatus;
+                            if (!_expectedIsPlaying) winNext.PositionSec = _winSnap.PositionSec;
+                        }
+                        else if (!_expectedWasWinMedia)
+                        {
+                            next.PlaybackStatus = expectedStatus;
+                        }
+                    }
                 }
 
                 _state = next;
@@ -696,12 +731,13 @@ namespace YamahaFlyout
         internal async Task TogglePowerAsync()
         {
             if (!_state.Connected) return;
+            _stateGeneration++;
             bool target = !_state.IsPoweredOn;
             _state.IsPoweredOn = target;
             RedrawBoth();
 
             await _client.SetPowerAsync(target);
-            await Task.Delay(320);
+            await Task.Delay(350);
             await RefreshStateAsync();
         }
 
@@ -709,22 +745,34 @@ namespace YamahaFlyout
         {
             if (UseWindowsMediaSource())
             {
-                _winSnap.IsPlaying = !_winSnap.IsPlaying;
-                _winSnap.PlaybackStatus = _winSnap.IsPlaying ? "play" : "pause";
+                _stateGeneration++;
+                bool targetPlay = !_winSnap.IsPlaying;
+                _expectedIsPlaying = targetPlay;
+                _expectedWasWinMedia = true;
+                _suppressPlaybackSyncUntilUtc = DateTime.UtcNow.AddMilliseconds(1600);
+
+                _winSnap.IsPlaying = targetPlay;
+                _winSnap.PlaybackStatus = targetPlay ? "play" : "pause";
                 RedrawBoth();
 
-                await _winMedia.TogglePlayPauseAsync();
-                await Task.Delay(220);
+                await _winMedia.SetPlayingAsync(targetPlay);
+                await Task.Delay(450);
                 await RefreshStateAsync();
                 return;
             }
 
             if (!_state.Connected || !_state.IsPoweredOn) return;
-            _state.PlaybackStatus = _state.IsPlaying ? "pause" : "play";
+            _stateGeneration++;
+            bool targetYamahaPlay = !_state.IsPlaying;
+            _expectedIsPlaying = targetYamahaPlay;
+            _expectedWasWinMedia = false;
+            _suppressPlaybackSyncUntilUtc = DateTime.UtcNow.AddMilliseconds(1600);
+
+            _state.PlaybackStatus = targetYamahaPlay ? "play" : "pause";
             RedrawBoth();
 
-            await _client.SetPlaybackAsync("play_pause");
-            await Task.Delay(280);
+            await _client.SetPlaybackAsync(targetYamahaPlay ? "play" : "pause");
+            await Task.Delay(450);
             await RefreshStateAsync();
         }
 
@@ -732,6 +780,7 @@ namespace YamahaFlyout
         {
             if (UseWindowsMediaSource())
             {
+                _stateGeneration++;
                 if (cmd == "previous") await _winMedia.SkipPreviousAsync();
                 else if (cmd == "next") await _winMedia.SkipNextAsync();
                 else if (cmd == "fast_reverse_start") await _winMedia.NudgeSecondsAsync(-5);
@@ -739,17 +788,18 @@ namespace YamahaFlyout
 
                 if (refreshAfter)
                 {
-                    await Task.Delay(240);
+                    await Task.Delay(320);
                     await RefreshStateAsync();
                 }
                 return;
             }
 
             if (!_state.Connected || !_state.IsPoweredOn) return;
+            _stateGeneration++;
             await _client.SetPlaybackAsync(cmd);
             if (refreshAfter)
             {
-                await Task.Delay(260);
+                await Task.Delay(300);
                 await RefreshStateAsync();
             }
         }
@@ -758,31 +808,34 @@ namespace YamahaFlyout
         {
             if (UseWindowsMediaSource())
             {
+                _stateGeneration++;
                 _winSnap.PositionSec = seconds;
                 RedrawBoth();
                 await _winMedia.SeekSecondsAsync(seconds);
-                await Task.Delay(200);
+                await Task.Delay(250);
                 await RefreshStateAsync();
                 return;
             }
 
             if (!_state.Connected || !_state.IsPoweredOn) return;
+            _stateGeneration++;
             _state.PlayTimeSec = seconds;
             RedrawBoth();
             await _client.SetPlayPositionAsync(seconds);
-            await Task.Delay(200);
+            await Task.Delay(250);
             await RefreshStateAsync();
         }
 
         internal async Task ToggleMuteAsync()
         {
             if (!_state.Connected || !_state.IsPoweredOn) return;
+            _stateGeneration++;
             bool nextMute = !_state.IsMuted;
             _state.IsMuted = nextMute;
             RedrawBoth();
 
             await _client.SetMuteAsync(nextMute);
-            await Task.Delay(180);
+            await Task.Delay(220);
             await RefreshStateAsync();
         }
 

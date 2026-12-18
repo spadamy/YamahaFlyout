@@ -244,6 +244,24 @@ namespace YamahaFlyout
             }
         }
 
+        public async Task<bool> SetPlayingAsync(bool play)
+        {
+            var session = await GetBestSessionAsync();
+            if (session == null) return false;
+            try
+            {
+                bool ok = play
+                    ? await AwaitWinRt(session.TryPlayAsync())
+                    : await AwaitWinRt(session.TryPauseAsync());
+                if (!ok)
+                {
+                    ok = await AwaitWinRt(session.TryTogglePlayPauseAsync());
+                }
+                return ok;
+            }
+            catch { return false; }
+        }
+
         public async Task<bool> TogglePlayPauseAsync()
         {
             var session = await GetBestSessionAsync();
