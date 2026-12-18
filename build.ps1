@@ -3,7 +3,6 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $fwDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $fwDir 'csc.exe'
-$wpfDir = Join-Path $fwDir 'WPF'
 
 if (-not (Test-Path $csc)) {
     throw "Built-in Windows C# compiler not found at $csc"
@@ -27,13 +26,7 @@ $refs = @(
     (Join-Path $fwDir 'System.dll'),
     (Join-Path $fwDir 'System.Core.dll'),
     (Join-Path $fwDir 'System.Drawing.dll'),
-    (Join-Path $fwDir 'System.Runtime.Serialization.dll'),
-    (Join-Path $fwDir 'System.Windows.Forms.dll'),
-    (Join-Path $fwDir 'System.Xaml.dll'),
-    (Join-Path $fwDir 'System.Xml.dll'),
-    (Join-Path $wpfDir 'PresentationCore.dll'),
-    (Join-Path $wpfDir 'PresentationFramework.dll'),
-    (Join-Path $wpfDir 'WindowsBase.dll')
+    (Join-Path $fwDir 'System.Windows.Forms.dll')
 )
 
 $argsList = @(
@@ -57,6 +50,7 @@ foreach ($r in $refs) {
 
 $sources = @(
     'src\AssemblyInfo.cs',
+    'src\MiniJson.cs',
     'src\NativeMethods.cs',
     'src\AppConfig.cs',
     'src\YamahaLogo.cs',

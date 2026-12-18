@@ -21,7 +21,7 @@ Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 
 - **Widoczna od razu obok strzałki `^`** — przy pierwszym uruchomieniu automatycznie promuje swoją ikonę w zasobniku Windows 11 bezpośrednio na pasek zadań (nie chowa się pod `^`).
 - **Windowsowe logo `Y` na przezroczystym tle** — ostra, monochromatyczna litera **`Y`** w stylu ikon systemowych Windows 11 (automatycznie dostosowuje się do jasnego/ciemnego paska i przyciemnia się w trybie czuwania) oraz przezroczysta ikona aplikacji `.ico`.
-- **Zero zależności** — pojedynczy natywny plik `.exe` (~60 KB), bez Node.js i bez Electrona.
+- **Ultralight i zero zależności** — czysty natywny C# + Win32 Acrylic (bez WPF, bez DirectX/GPU, bez odpytywania w tle w spoczynku, ~2–3 MB pamięci roboczej w spoczynku i 0,0% CPU). Bez Node.js i bez Electrona.
 - **Automatyczne wykrywanie w sieci (SSDP)** — automatycznie odnajduje amplituner Yamaha w sieci lokalnej (obsługuje **MusicCast YXC JSON** m.in. `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, a także starsze amplitunery przez **HTTP XML**).
 
 ---

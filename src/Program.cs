@@ -1,6 +1,6 @@
 using System;
 using System.Threading;
-using System.Windows;
+using System.Windows.Forms;
 
 namespace YamahaFlyout
 {
@@ -18,7 +18,6 @@ namespace YamahaFlyout
             {
                 if (!createdNew)
                 {
-                    // Signal existing tray instance to open the flyout
                     try
                     {
                         using (var ev = EventWaitHandle.OpenExisting(ShowEventName))
@@ -42,49 +41,37 @@ namespace YamahaFlyout
                     }
                 }
 
-                var app = new Application
-                {
-                    ShutdownMode = ShutdownMode.OnExplicitShutdown
-                };
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += (s, ex) => { };
 
-                TrayController controller = null;
-                EventWaitHandle showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-                _stopping = false;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
 
-                var signalThread = new Thread(() =>
+                using (var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
+                using (var controller = new TrayController(showOnStart))
                 {
-                    while (!_stopping)
+                    _stopping = false;
+
+                    // Blocks on kernel WaitOne() with ZERO periodic polling wakeups (0.0% idle CPU)
+                    var signalThread = new Thread(() =>
                     {
-                        if (showSignal.WaitOne(500))
+                        while (!_stopping)
                         {
-                            if (!_stopping && controller != null)
+                            showSignal.WaitOne();
+                            if (!_stopping)
                             {
                                 controller.ShowFlyoutFromSecondInstance();
                             }
                         }
-                    }
-                });
-                signalThread.IsBackground = true;
-
-                app.Startup += (s, e) =>
-                {
-                    controller = new TrayController(showOnStart);
+                    });
+                    signalThread.IsBackground = true;
                     signalThread.Start();
-                };
 
-                app.Exit += (s, e) =>
-                {
+                    Application.Run(controller);
+
                     _stopping = true;
                     try { showSignal.Set(); } catch { }
-                    if (controller != null)
-                    {
-                        controller.Dispose();
-                        controller = null;
-                    }
-                    showSignal.Dispose();
-                };
-
-                app.Run();
+                }
             }
         }
     }

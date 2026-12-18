@@ -1,32 +1,22 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
 using System.Text;
 using Microsoft.Win32;
 
 namespace YamahaFlyout
 {
-    [DataContract]
     internal sealed class AppConfig
     {
         private const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "YamahaFlyout";
 
-        [DataMember(Name = "deviceIp")]
         public string DeviceIp { get; set; }
-
-        [DataMember(Name = "deviceName")]
         public string DeviceName { get; set; }
-
-        [DataMember(Name = "protocol")]
         public string Protocol { get; set; } // "auto", "musiccast", "xml"
-
-        [DataMember(Name = "lastPromotedExePath")]
         public string LastPromotedExePath { get; set; }
-
-        [DataMember(Name = "safeMaxVolume")]
         public int SafeMaxVolume { get; set; } // 0 = use receiver max_volume
 
         public AppConfig()
@@ -54,33 +44,28 @@ namespace YamahaFlyout
 
         public static AppConfig Load()
         {
+            var cfg = new AppConfig();
             try
             {
                 if (File.Exists(ConfigPath))
                 {
-                    byte[] bytes = File.ReadAllBytes(ConfigPath);
-                    using (var ms = new MemoryStream(bytes))
+                    string raw = File.ReadAllText(ConfigPath, Encoding.UTF8);
+                    Dictionary<string, object> obj = MiniJson.ParseObject(raw);
+                    if (obj != null)
                     {
-                        var ser = new DataContractJsonSerializer(typeof(AppConfig));
-                        var cfg = ser.ReadObject(ms) as AppConfig;
-                        if (cfg != null)
-                        {
-                            if (!string.IsNullOrEmpty(cfg.DeviceIp) && !IsPrivateLanIpv4(cfg.DeviceIp))
-                            {
-                                cfg.DeviceIp = "";
-                            }
-                            if (string.IsNullOrEmpty(cfg.Protocol))
-                            {
-                                cfg.Protocol = "auto";
-                            }
-                            return cfg;
-                        }
+                        string ip = MiniJson.GetString(obj, "deviceIp", "");
+                        cfg.DeviceIp = IsPrivateLanIpv4(ip) ? ip.Trim() : "";
+                        cfg.DeviceName = MiniJson.GetString(obj, "deviceName", "");
+                        cfg.Protocol = MiniJson.GetString(obj, "protocol", "auto");
+                        if (string.IsNullOrEmpty(cfg.Protocol)) cfg.Protocol = "auto";
+                        cfg.LastPromotedExePath = MiniJson.GetString(obj, "lastPromotedExePath", "");
+                        cfg.SafeMaxVolume = MiniJson.GetInt(obj, "safeMaxVolume", 0);
                     }
                 }
             }
             catch { }
 
-            return new AppConfig();
+            return cfg;
         }
 
         public void Save()
@@ -92,18 +77,18 @@ namespace YamahaFlyout
                     Directory.CreateDirectory(ConfigDirectory);
                 }
 
-                string tmpPath = ConfigPath + ".tmp";
-                using (var ms = new MemoryStream())
-                {
-                    var ser = new DataContractJsonSerializer(typeof(AppConfig));
-                    ser.WriteObject(ms, this);
-                    File.WriteAllBytes(tmpPath, ms.ToArray());
-                }
+                var sb = new StringBuilder(192);
+                sb.Append("{");
+                sb.Append("\"deviceIp\":\"").Append(MiniJson.EscapeString(DeviceIp ?? "")).Append("\",");
+                sb.Append("\"deviceName\":\"").Append(MiniJson.EscapeString(DeviceName ?? "")).Append("\",");
+                sb.Append("\"protocol\":\"").Append(MiniJson.EscapeString(Protocol ?? "auto")).Append("\",");
+                sb.Append("\"lastPromotedExePath\":\"").Append(MiniJson.EscapeString(LastPromotedExePath ?? "")).Append("\",");
+                sb.Append("\"safeMaxVolume\":").Append(SafeMaxVolume.ToString(CultureInfo.InvariantCulture));
+                sb.Append("}");
 
-                if (File.Exists(ConfigPath))
-                {
-                    File.Delete(ConfigPath);
-                }
+                string tmpPath = ConfigPath + ".tmp";
+                File.WriteAllText(tmpPath, sb.ToString(), Encoding.UTF8);
+                if (File.Exists(ConfigPath)) File.Delete(ConfigPath);
                 File.Move(tmpPath, ConfigPath);
             }
             catch { }

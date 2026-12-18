@@ -3,30 +3,29 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Forms;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace YamahaFlyout
 {
-    internal sealed class TrayController : IDisposable
+    /// <summary>
+    /// Ultra-lightweight WinForms ApplicationContext hosting only the tray icon at idle.
+    /// The dual-card flyout UI is lazily initialized on first open, and ZERO timers poll in the background.
+    /// </summary>
+    internal sealed class TrayController : ApplicationContext
     {
         private readonly AppConfig _config;
         private readonly YamahaClient _client;
-        private readonly FlyoutWindow _flyout;
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _menu;
+        private readonly Control _uiInvoker;
 
         private readonly ToolStripMenuItem _miPower;
         private readonly ToolStripMenuItem _miMute;
         private readonly ToolStripMenuItem _miAutoStart;
 
-        private readonly DispatcherTimer _bgPollTimer;
-        private readonly DispatcherTimer _promoteTimer;
+        private FlyoutController _flyout;
+        private Timer _promoteTimer;
         private int _promoteAttempts;
 
         private Icon _currentIcon;
@@ -44,39 +43,22 @@ namespace YamahaFlyout
             _client = new YamahaClient();
             _client.Configure(_config.DeviceIp, _config.Protocol, _config.DeviceName);
 
-            _flyout = new FlyoutWindow(
-                _client,
-                _config,
-                () => { var ignored = DiscoverReceiverAsync(true); },
-                OnStateUpdated,
-                OpenMenuAtPoint);
+            // Hidden lightweight message-only handle for marshaling second-instance signals onto UI thread
+            _uiInvoker = new Control();
+            IntPtr dummy = _uiInvoker.Handle;
 
             _lastLightTaskbar = WindowsTheme.ReadSystemUsesLightTheme();
 
-            // Build Windows-11-themed tray context menu
             _menu = new ContextMenuStrip
             {
                 ShowImageMargin = false,
                 ShowCheckMargin = true,
                 Padding = new Padding(2, 4, 2, 4),
-                Font = new Font("Segoe UI", 9.5f, System.Drawing.FontStyle.Regular)
-            };
-            _menu.Opened += (s, e) =>
-            {
-                _flyout.SetMenuOpen(true);
-                if (_menu.IsHandleCreated)
-                {
-                    int corner = NativeMethods.DWMWCP_ROUND;
-                    NativeMethods.DwmSetWindowAttribute(_menu.Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-                }
-            };
-            _menu.Closed += (s, e) =>
-            {
-                _flyout.SetMenuOpen(false);
+                Font = new Font(WindowsTheme.UiFontName, 9.5f, FontStyle.Regular)
             };
 
             var miOpen = new ToolStripMenuItem("Otwórz sterowanie Yamaha");
-            miOpen.Font = new Font(_menu.Font, System.Drawing.FontStyle.Bold);
+            miOpen.Font = new Font(_menu.Font, FontStyle.Bold);
             miOpen.Click += (s, e) => ToggleFlyout(true);
 
             _miPower = new ToolStripMenuItem("Włącz / Czuwanie");
@@ -99,10 +81,7 @@ namespace YamahaFlyout
                 CheckOnClick = true,
                 Checked = AppConfig.IsAutoStartEnabled()
             };
-            _miAutoStart.Click += (s, e) =>
-            {
-                AppConfig.SetAutoStart(_miAutoStart.Checked, _exePath);
-            };
+            _miAutoStart.Click += (s, e) => AppConfig.SetAutoStart(_miAutoStart.Checked, _exePath);
 
             var miExit = new ToolStripMenuItem("Zakończ");
             miExit.Click += (s, e) => ShutdownApplication();
@@ -119,6 +98,19 @@ namespace YamahaFlyout
             _menu.Items.Add(miExit);
 
             ApplyMenuTheme(!_lastLightTaskbar);
+            _menu.Opened += (s, e) =>
+            {
+                if (_flyout != null) _flyout.SetMenuOpen(true);
+                if (_menu.IsHandleCreated)
+                {
+                    int corner = NativeMethods.DWMWCP_ROUND;
+                    NativeMethods.DwmSetWindowAttribute(_menu.Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+                }
+            };
+            _menu.Closed += (s, e) =>
+            {
+                if (_flyout != null) _flyout.SetMenuOpen(false);
+            };
             _menu.Opening += (s, e) =>
             {
                 bool light = WindowsTheme.ReadSystemUsesLightTheme();
@@ -130,7 +122,6 @@ namespace YamahaFlyout
                 _miMute.Text = _lastState.IsMuted ? "Odcisz dźwięk" : "Wycisz dźwięk";
             };
 
-            // Start with crisp full-brightness icon so Windows 11 NotifyIconSettings IconSnapshot looks sharp
             _currentIcon = BuildTrayIcon(_lastLightTaskbar, true, false, true);
 
             _notifyIcon = new NotifyIcon
@@ -140,43 +131,51 @@ namespace YamahaFlyout
                 ContextMenuStrip = _menu,
                 Visible = true
             };
-
             _notifyIcon.MouseUp += OnTrayMouseUp;
 
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
-            // Automatically pin tray icon next to "^" on first run (or if executable path changed)
-            _promoteTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-            _promoteTimer.Tick += OnPromoteTimerTick;
+            // One-time taskbar pinning next to "^" (timer stops & disposes once done)
             if (!string.Equals(_config.LastPromotedExePath, _exePath, StringComparison.OrdinalIgnoreCase))
             {
                 _promoteAttempts = 0;
+                _promoteTimer = new Timer { Interval = 350 };
+                _promoteTimer.Tick += OnPromoteTimerTick;
                 _promoteTimer.Start();
             }
 
-            // Lightweight background sync while flyout is closed
-            _bgPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
-            _bgPollTimer.Tick += async (s, e) =>
-            {
-                if (!_flyout.IsVisible)
-                {
-                    await PollBackgroundAsync();
-                }
-            };
-            _bgPollTimer.Start();
-
-            // Startup connect or auto-discover
             var startup = StartupConnectAsync(showOnStart);
+        }
+
+        private FlyoutController EnsureFlyout()
+        {
+            if (_flyout == null)
+            {
+                _flyout = new FlyoutController(
+                    _client,
+                    _config,
+                    () => { var ignored = DiscoverReceiverAsync(true); },
+                    OnStateUpdated,
+                    OpenMenuAtPoint);
+                _flyout.ApplyExternalState(_lastState);
+                _flyout.SetDiscovering(_isDiscovering);
+            }
+            return _flyout;
         }
 
         public void ShowFlyoutFromSecondInstance()
         {
-            System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => ToggleFlyout(true)));
+            if (_disposed || !_uiInvoker.IsHandleCreated) return;
+            try
+            {
+                _uiInvoker.BeginInvoke(new Action(() => ToggleFlyout(true)));
+            }
+            catch { }
         }
 
-        private void OpenMenuAtPoint(System.Drawing.Point screenPoint)
+        private void OpenMenuAtPoint(Point screenPoint)
         {
-            _flyout.SetMenuOpen(true);
+            if (_flyout != null) _flyout.SetMenuOpen(true);
             _menu.Show(screenPoint, ToolStripDropDownDirection.AboveLeft);
         }
 
@@ -184,7 +183,7 @@ namespace YamahaFlyout
         {
             if (showOnStart)
             {
-                _flyout.ShowFlyout();
+                EnsureFlyout().ShowFlyout();
             }
 
             if (!string.IsNullOrEmpty(_config.DeviceIp))
@@ -193,25 +192,26 @@ namespace YamahaFlyout
                 if (st.Connected)
                 {
                     OnStateUpdated(st);
-                    _flyout.ApplyExternalState(st);
+                    if (_flyout != null) _flyout.ApplyExternalState(st);
+                    if (!showOnStart) NativeMethods.TrimMemory();
                     return;
                 }
             }
 
-            // Saved IP missing or changed (DHCP) -> auto-discover via SSDP
             await DiscoverReceiverAsync(false);
+            if (!showOnStart) NativeMethods.TrimMemory();
         }
 
         private async Task DiscoverReceiverAsync(bool notifyIfMissing)
         {
-            if (_isDiscovering) return;
+            if (_isDiscovering || _disposed) return;
             _isDiscovering = true;
-            _flyout.SetDiscovering(true);
+            if (_flyout != null) _flyout.SetDiscovering(true);
             UpdateTrayTooltip();
 
             try
             {
-                DiscoveredDevice found = await _client.DiscoverAsync(2800);
+                DiscoveredDevice found = await _client.DiscoverAsync(2600);
                 if (found != null)
                 {
                     _client.Configure(found.IpAddress, found.Protocol, found.ModelName);
@@ -220,15 +220,15 @@ namespace YamahaFlyout
                     _config.Protocol = found.Protocol;
                     _config.Save();
 
-                    YamahaState st = await _client.FetchStateAsync(true);
+                    YamahaState st = await _client.FetchStateAsync(_flyout != null && _flyout.IsVisible);
                     OnStateUpdated(st);
-                    _flyout.ApplyExternalState(st);
+                    if (_flyout != null) _flyout.ApplyExternalState(st);
                 }
                 else
                 {
                     _lastState.Connected = false;
                     OnStateUpdated(_lastState);
-                    _flyout.ApplyExternalState(_lastState);
+                    if (_flyout != null) _flyout.ApplyExternalState(_lastState);
                     if (notifyIfMissing)
                     {
                         _notifyIcon.ShowBalloonTip(
@@ -242,36 +242,32 @@ namespace YamahaFlyout
             finally
             {
                 _isDiscovering = false;
-                _flyout.SetDiscovering(false);
+                if (_flyout != null) _flyout.SetDiscovering(false);
                 UpdateTrayTooltip();
             }
-        }
-
-        private async Task PollBackgroundAsync()
-        {
-            if (_isDiscovering || string.IsNullOrEmpty(_client.IpAddress)) return;
-            YamahaState st = await _client.FetchStateAsync(false);
-            OnStateUpdated(st);
-            _flyout.ApplyExternalState(st);
         }
 
         private async Task QuickTogglePowerAsync()
         {
             if (!_lastState.Connected) return;
             await _client.SetPowerAsync(!_lastState.IsPoweredOn);
-            await Task.Delay(350);
-            await PollBackgroundAsync();
+            await Task.Delay(320);
+            YamahaState st = await _client.FetchStateAsync(false);
+            OnStateUpdated(st);
+            if (_flyout != null) _flyout.ApplyExternalState(st);
         }
 
         private async Task QuickToggleMuteAsync()
         {
             if (!_lastState.Connected || !_lastState.IsPoweredOn) return;
             await _client.SetMuteAsync(!_lastState.IsMuted);
-            await Task.Delay(200);
-            await PollBackgroundAsync();
+            await Task.Delay(180);
+            YamahaState st = await _client.FetchStateAsync(false);
+            OnStateUpdated(st);
+            if (_flyout != null) _flyout.ApplyExternalState(st);
         }
 
-        private void OnTrayMouseUp(object sender, System.Windows.Forms.MouseEventArgs e)
+        private void OnTrayMouseUp(object sender, MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left)
             {
@@ -281,23 +277,19 @@ namespace YamahaFlyout
 
         private void ToggleFlyout(bool forceOpen)
         {
-            if (_flyout.IsVisible)
+            FlyoutController fly = EnsureFlyout();
+            if (fly.IsVisible)
             {
-                if (!forceOpen) _flyout.HideFlyout();
+                if (!forceOpen) fly.HideFlyout();
                 return;
             }
-
-            if (!forceOpen && _flyout.WasJustDeactivated())
-            {
-                return;
-            }
-
-            _flyout.ShowFlyout();
+            if (!forceOpen && fly.WasJustDeactivated()) return;
+            fly.ShowFlyout();
         }
 
         private void OnStateUpdated(YamahaState state)
         {
-            if (state == null) return;
+            if (state == null || _disposed) return;
             bool iconChanged =
                 _lastState.Connected != state.Connected ||
                 _lastState.IsPoweredOn != state.IsPoweredOn ||
@@ -311,48 +303,51 @@ namespace YamahaFlyout
                 _config.Save();
             }
 
-            if (iconChanged)
-            {
-                UpdateTrayIconGraphic();
-            }
+            if (iconChanged) UpdateTrayIconGraphic();
             UpdateTrayTooltip();
         }
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
-            System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+            if (_disposed || !_uiInvoker.IsHandleCreated) return;
+            try
             {
-                bool light = WindowsTheme.ReadSystemUsesLightTheme();
-                if (light != _lastLightTaskbar)
+                _uiInvoker.BeginInvoke(new Action(() =>
                 {
-                    _lastLightTaskbar = light;
-                    UpdateTrayIconGraphic();
-                    ApplyMenuTheme(!light);
-                }
-                _flyout.RefreshSystemTheme();
-            }));
+                    bool light = WindowsTheme.ReadSystemUsesLightTheme();
+                    if (light != _lastLightTaskbar)
+                    {
+                        _lastLightTaskbar = light;
+                        UpdateTrayIconGraphic();
+                        ApplyMenuTheme(!light);
+                    }
+                    if (_flyout != null) _flyout.RefreshSystemTheme();
+                }));
+            }
+            catch { }
         }
 
         private void OnPromoteTimerTick(object sender, EventArgs e)
         {
             _promoteAttempts++;
             bool ok = NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha");
-            if (ok)
+            if (ok || _promoteAttempts >= 20)
             {
                 _promoteTimer.Stop();
-                _config.LastPromotedExePath = _exePath;
-                _config.Save();
-            }
-            else if (_promoteAttempts >= 20)
-            {
-                _promoteTimer.Stop();
+                _promoteTimer.Dispose();
+                _promoteTimer = null;
+                if (ok)
+                {
+                    _config.LastPromotedExePath = _exePath;
+                    _config.Save();
+                }
+                NativeMethods.TrimMemory();
             }
         }
 
         private void ForcePromoteToTaskbar()
         {
-            bool ok = NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha");
-            if (ok)
+            if (NativeMethods.TryPromoteTrayIconToTaskbar(_exePath, "Yamaha"))
             {
                 _config.LastPromotedExePath = _exePath;
                 _config.Save();
@@ -396,112 +391,95 @@ namespace YamahaFlyout
                     ? (name + " • " + _lastState.FormatVolumeDisplay())
                     : (name + " • Czuwanie");
             }
-
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             _notifyIcon.Text = tip;
         }
 
         private void ShowManualIpDialog()
         {
-            var theme = WindowsTheme.ReadCurrent();
-            var dlg = new Window
+            WindowsTheme theme = WindowsTheme.ReadCurrent();
+            using (var dlg = new Form())
             {
-                Title = "Adres IP amplitunera Yamaha",
-                Width = 340,
-                Height = 165,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                ResizeMode = ResizeMode.NoResize,
-                WindowStyle = WindowStyle.SingleBorderWindow,
-                Topmost = true,
-                FontFamily = WindowsTheme.UiFont,
-                Background = theme.IsDark
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x20, 0x20, 0x20))
-                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF3, 0xF3, 0xF3))
-            };
+                dlg.Text = "Adres IP amplitunera Yamaha";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterScreen;
+                dlg.TopMost = true;
+                dlg.ClientSize = new Size(340, 128);
+                dlg.Font = new Font(WindowsTheme.UiFontName, 9.5f, FontStyle.Regular);
+                dlg.BackColor = theme.IsDark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243);
+                dlg.ForeColor = theme.IsDark ? Color.White : Color.FromArgb(26, 26, 26);
 
-            dlg.SourceInitialized += (s, e) =>
-            {
-                var src = PresentationSource.FromVisual(dlg) as HwndSource;
-                if (src != null)
+                dlg.HandleCreated += (s, e) =>
                 {
                     int darkVal = theme.IsDark ? 1 : 0;
-                    NativeMethods.DwmSetWindowAttribute(src.Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int));
-                }
-            };
+                    NativeMethods.DwmSetWindowAttribute(dlg.Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int));
+                };
 
-            var stack = new StackPanel { Margin = new Thickness(16, 14, 16, 14) };
-            var lbl = new TextBlock
-            {
-                Text = "Wpisz lokalny adres IPv4 amplitunera (np. 192.168.1.50):",
-                Foreground = theme.TextPrimaryBrush,
-                FontSize = 12.5,
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            var box = new System.Windows.Controls.TextBox
-            {
-                Text = _client.IpAddress ?? "",
-                FontSize = 13,
-                Padding = new Thickness(8, 5, 8, 5),
-                Background = theme.IsDark
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2D, 0x2D, 0x2D))
-                    : System.Windows.Media.Brushes.White,
-                Foreground = theme.TextPrimaryBrush,
-                CaretBrush = theme.TextPrimaryBrush,
-                BorderBrush = theme.ControlBorderBrush
-            };
-
-            var btnRow = new StackPanel
-            {
-                Orientation = System.Windows.Controls.Orientation.Horizontal,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-                Margin = new Thickness(0, 14, 0, 0)
-            };
-
-            var btnCancel = new System.Windows.Controls.Button
-            {
-                Content = "Anuluj",
-                Width = 84,
-                Height = 30,
-                Margin = new Thickness(0, 0, 8, 0),
-                IsCancel = true
-            };
-            var btnOk = new System.Windows.Controls.Button
-            {
-                Content = "Połącz",
-                Width = 84,
-                Height = 30,
-                IsDefault = true
-            };
-            btnOk.Click += (s, e) =>
-            {
-                string entered = (box.Text ?? "").Trim();
-                if (!AppConfig.IsPrivateLanIpv4(entered))
+                var lbl = new Label
                 {
-                    System.Windows.MessageBox.Show(
-                        "Dozwolone są wyłącznie lokalne adresy sieci LAN (192.168.x.x, 10.x.x.x, 172.16-31.x.x).",
-                        "Yamaha Flyout",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return;
+                    Text = "Wpisz lokalny adres IPv4 amplitunera (np. 192.168.1.50):",
+                    Location = new Point(16, 14),
+                    AutoSize = true
+                };
+                var box = new TextBox
+                {
+                    Text = _client.IpAddress ?? "",
+                    Location = new Point(16, 40),
+                    Width = 308,
+                    BackColor = theme.IsDark ? Color.FromArgb(46, 46, 46) : Color.White,
+                    ForeColor = dlg.ForeColor,
+                    BorderStyle = BorderStyle.FixedSingle
+                };
+
+                var btnCancel = new Button
+                {
+                    Text = "Anuluj",
+                    DialogResult = DialogResult.Cancel,
+                    Location = new Point(156, 82),
+                    Size = new Size(80, 30),
+                    FlatStyle = FlatStyle.Flat
+                };
+                var btnOk = new Button
+                {
+                    Text = "Połącz",
+                    Location = new Point(244, 82),
+                    Size = new Size(80, 30),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = theme.Accent,
+                    ForeColor = theme.TextOnAccent
+                };
+                btnOk.FlatAppearance.BorderSize = 0;
+                btnCancel.FlatAppearance.BorderColor = theme.IsDark ? Color.FromArgb(72, 72, 72) : Color.FromArgb(200, 200, 200);
+
+                btnOk.Click += (s, e) =>
+                {
+                    string entered = (box.Text ?? "").Trim();
+                    if (!AppConfig.IsPrivateLanIpv4(entered))
+                    {
+                        MessageBox.Show(
+                            "Dozwolone są wyłącznie lokalne adresy sieci LAN (192.168.x.x, 10.x.x.x, 172.16-31.x.x).",
+                            "Yamaha Flyout",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        return;
+                    }
+                    dlg.DialogResult = DialogResult.OK;
+                    dlg.Close();
+                };
+
+                dlg.AcceptButton = btnOk;
+                dlg.CancelButton = btnCancel;
+                dlg.Controls.Add(lbl);
+                dlg.Controls.Add(box);
+                dlg.Controls.Add(btnCancel);
+                dlg.Controls.Add(btnOk);
+
+                if (dlg.ShowDialog() == DialogResult.OK)
+                {
+                    var ignored = ConnectManualIpAsync((box.Text ?? "").Trim());
                 }
-                dlg.DialogResult = true;
-                dlg.Close();
-            };
-
-            btnRow.Children.Add(btnCancel);
-            btnRow.Children.Add(btnOk);
-            stack.Children.Add(lbl);
-            stack.Children.Add(box);
-            stack.Children.Add(btnRow);
-            dlg.Content = stack;
-
-            box.SelectAll();
-            box.Focus();
-
-            if (dlg.ShowDialog() == true)
-            {
-                string ip = (box.Text ?? "").Trim();
-                var ignored = ConnectManualIpAsync(ip);
             }
         }
 
@@ -517,16 +495,16 @@ namespace YamahaFlyout
             if (!string.IsNullOrEmpty(model)) _config.DeviceName = model;
             _config.Save();
 
-            YamahaState st = await _client.FetchStateAsync(true);
+            YamahaState st = await _client.FetchStateAsync(_flyout != null && _flyout.IsVisible);
             OnStateUpdated(st);
-            _flyout.ApplyExternalState(st);
+            if (_flyout != null) _flyout.ApplyExternalState(st);
         }
 
         private void ApplyMenuTheme(bool isDark)
         {
             _menu.Renderer = new FluentMenuRenderer(isDark);
-            _menu.BackColor = isDark ? System.Drawing.Color.FromArgb(44, 44, 44) : System.Drawing.Color.FromArgb(249, 249, 249);
-            _menu.ForeColor = isDark ? System.Drawing.Color.FromArgb(243, 243, 243) : System.Drawing.Color.FromArgb(26, 26, 26);
+            _menu.BackColor = isDark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            _menu.ForeColor = isDark ? Color.FromArgb(243, 243, 243) : Color.FromArgb(26, 26, 26);
 
             foreach (ToolStripItem item in _menu.Items)
             {
@@ -536,24 +514,37 @@ namespace YamahaFlyout
 
         private void ShutdownApplication()
         {
-            Dispose();
-            System.Windows.Application.Current.Shutdown();
+            Cleanup();
+            ExitThread();
         }
 
-        public void Dispose()
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Cleanup();
+            base.Dispose(disposing);
+        }
+
+        private void Cleanup()
         {
             if (_disposed) return;
             _disposed = true;
 
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-            _bgPollTimer.Stop();
-            _promoteTimer.Stop();
-            _flyout.PrepareShutdown();
-            _flyout.Close();
-
+            if (_promoteTimer != null)
+            {
+                _promoteTimer.Stop();
+                _promoteTimer.Dispose();
+                _promoteTimer = null;
+            }
+            if (_flyout != null)
+            {
+                _flyout.Dispose();
+                _flyout = null;
+            }
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _menu.Dispose();
+            _uiInvoker.Dispose();
             if (_currentIcon != null) _currentIcon.Dispose();
         }
     }
@@ -574,10 +565,8 @@ namespace YamahaFlyout
             if (!e.Item.Enabled) return;
             if (e.Item.Selected)
             {
-                var rc = new System.Drawing.Rectangle(4, 2, e.Item.Bounds.Width - 8, e.Item.Bounds.Height - 4);
-                System.Drawing.Color hover = _isDark
-                    ? System.Drawing.Color.FromArgb(62, 62, 62)
-                    : System.Drawing.Color.FromArgb(234, 234, 234);
+                var rc = new Rectangle(4, 2, e.Item.Bounds.Width - 8, e.Item.Bounds.Height - 4);
+                Color hover = _isDark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(234, 234, 234);
 
                 using (var path = CreateRoundedRect(rc, 4))
                 using (var brush = new SolidBrush(hover))
@@ -590,11 +579,9 @@ namespace YamahaFlyout
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            System.Drawing.Color line = _isDark
-                ? System.Drawing.Color.FromArgb(68, 68, 68)
-                : System.Drawing.Color.FromArgb(224, 224, 224);
+            Color line = _isDark ? Color.FromArgb(68, 68, 68) : Color.FromArgb(224, 224, 224);
             int y = e.Item.Height / 2;
-            using (var pen = new System.Drawing.Pen(line, 1f))
+            using (var pen = new Pen(line, 1f))
             {
                 e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
             }
@@ -603,12 +590,12 @@ namespace YamahaFlyout
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             e.TextColor = !e.Item.Enabled
-                ? (_isDark ? System.Drawing.Color.FromArgb(128, 128, 128) : System.Drawing.Color.FromArgb(150, 150, 150))
-                : (_isDark ? System.Drawing.Color.FromArgb(245, 245, 245) : System.Drawing.Color.FromArgb(24, 24, 24));
+                ? (_isDark ? Color.FromArgb(128, 128, 128) : Color.FromArgb(150, 150, 150))
+                : (_isDark ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24));
             base.OnRenderItemText(e);
         }
 
-        private static GraphicsPath CreateRoundedRect(System.Drawing.Rectangle r, int radius)
+        private static GraphicsPath CreateRoundedRect(Rectangle r, int radius)
         {
             int d = radius * 2;
             var path = new GraphicsPath();
@@ -626,20 +613,17 @@ namespace YamahaFlyout
         private readonly bool _isDark;
         public FluentMenuColorTable(bool isDark) { _isDark = isDark; }
 
-        public override System.Drawing.Color ToolStripDropDownBackground
+        public override Color ToolStripDropDownBackground
         {
-            get { return _isDark ? System.Drawing.Color.FromArgb(44, 44, 44) : System.Drawing.Color.FromArgb(249, 249, 249); }
+            get { return _isDark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249); }
         }
-        public override System.Drawing.Color MenuBorder
+        public override Color MenuBorder
         {
-            get { return _isDark ? System.Drawing.Color.FromArgb(72, 72, 72) : System.Drawing.Color.FromArgb(214, 214, 214); }
+            get { return _isDark ? Color.FromArgb(72, 72, 72) : Color.FromArgb(214, 214, 214); }
         }
-        public override System.Drawing.Color MenuItemBorder
-        {
-            get { return System.Drawing.Color.Transparent; }
-        }
-        public override System.Drawing.Color ImageMarginGradientBegin { get { return ToolStripDropDownBackground; } }
-        public override System.Drawing.Color ImageMarginGradientMiddle { get { return ToolStripDropDownBackground; } }
-        public override System.Drawing.Color ImageMarginGradientEnd { get { return ToolStripDropDownBackground; } }
+        public override Color MenuItemBorder { get { return Color.Transparent; } }
+        public override Color ImageMarginGradientBegin { get { return ToolStripDropDownBackground; } }
+        public override Color ImageMarginGradientMiddle { get { return ToolStripDropDownBackground; } }
+        public override Color ImageMarginGradientEnd { get { return ToolStripDropDownBackground; } }
     }
 }

@@ -1,5 +1,5 @@
 using System;
-using System.Windows.Media;
+using System.Drawing;
 using Microsoft.Win32;
 
 namespace YamahaFlyout
@@ -9,46 +9,54 @@ namespace YamahaFlyout
         public bool IsDark { get; private set; }
         public bool IsTaskbarLight { get; private set; }
 
-        public Color AccentColor { get; private set; }
-        public Color AccentHoverColor { get; private set; }
-        public Color AccentPressedColor { get; private set; }
-        public Color TextOnAccentColor { get; private set; }
+        public Color Accent { get; private set; }
+        public Color AccentHover { get; private set; }
+        public Color AccentPressed { get; private set; }
+        public Color TextOnAccent { get; private set; }
 
-        public SolidColorBrush WindowTintBrush { get; private set; }
-        public SolidColorBrush FooterTintBrush { get; private set; }
-        public SolidColorBrush DividerBrush { get; private set; }
-        public SolidColorBrush CardSurfaceBrush { get; private set; }
-        public SolidColorBrush CardBorderBrush { get; private set; }
+        public Color FooterTint { get; private set; }
+        public Color Divider { get; private set; }
+        public Color CardSurface { get; private set; }
+        public Color CardBorder { get; private set; }
 
-        public SolidColorBrush TextPrimaryBrush { get; private set; }
-        public SolidColorBrush TextSecondaryBrush { get; private set; }
-        public SolidColorBrush TextMutedBrush { get; private set; }
+        public Color TextPrimary { get; private set; }
+        public Color TextSecondary { get; private set; }
+        public Color TextMuted { get; private set; }
 
-        public SolidColorBrush SubtleHoverBrush { get; private set; }
-        public SolidColorBrush SubtlePressedBrush { get; private set; }
+        public Color SubtleHover { get; private set; }
+        public Color SubtlePressed { get; private set; }
 
-        public SolidColorBrush ControlFillBrush { get; private set; }
-        public SolidColorBrush ControlHoverBrush { get; private set; }
-        public SolidColorBrush ControlPressedBrush { get; private set; }
-        public SolidColorBrush ControlBorderBrush { get; private set; }
+        public Color ControlFill { get; private set; }
+        public Color ControlHover { get; private set; }
+        public Color ControlPressed { get; private set; }
+        public Color ControlBorder { get; private set; }
 
-        public SolidColorBrush AccentBrush { get; private set; }
-        public SolidColorBrush AccentHoverBrush { get; private set; }
-        public SolidColorBrush AccentPressedBrush { get; private set; }
-        public SolidColorBrush TextOnAccentBrush { get; private set; }
+        public Color SliderTrack { get; private set; }
+        public Color SliderMutedFill { get; private set; }
+        public Color SliderThumbOuter { get; private set; }
+        public Color SliderThumbBorder { get; private set; }
 
-        public SolidColorBrush SliderTrackBrush { get; private set; }
-        public SolidColorBrush SliderMutedFillBrush { get; private set; }
-        public SolidColorBrush SliderThumbOuterBrush { get; private set; }
-        public SolidColorBrush SliderThumbBorderBrush { get; private set; }
-
-        public static FontFamily UiFont { get; private set; }
-        public static FontFamily IconFont { get; private set; }
+        public static string UiFontName { get; private set; }
+        public static string IconFontName { get; private set; }
 
         static WindowsTheme()
         {
-            UiFont = new FontFamily("Segoe UI Variable Text, Segoe UI Variable Display, Segoe UI");
-            IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+            UiFontName = ResolveInstalledFont("Segoe UI Variable Text", "Segoe UI");
+            IconFontName = ResolveInstalledFont("Segoe Fluent Icons", "Segoe MDL2 Assets");
+        }
+
+        private static string ResolveInstalledFont(string preferred, string fallback)
+        {
+            try
+            {
+                using (var f = new Font(preferred, 10f))
+                {
+                    if (string.Equals(f.Name, preferred, StringComparison.OrdinalIgnoreCase))
+                        return preferred;
+                }
+            }
+            catch { }
+            return fallback;
         }
 
         public static WindowsTheme ReadCurrent()
@@ -63,66 +71,58 @@ namespace YamahaFlyout
             Color accentPressed;
             ReadFluentAccentColors(t.IsDark, out accent, out accentHover, out accentPressed);
 
-            t.AccentColor = accent;
-            t.AccentHoverColor = accentHover;
-            t.AccentPressedColor = accentPressed;
-            t.TextOnAccentColor = ComputeContrastingText(accent);
-
-            t.AccentBrush = MakeBrush(accent);
-            t.AccentHoverBrush = MakeBrush(accentHover);
-            t.AccentPressedBrush = MakeBrush(accentPressed);
-            t.TextOnAccentBrush = MakeBrush(t.TextOnAccentColor);
+            t.Accent = accent;
+            t.AccentHover = accentHover;
+            t.AccentPressed = accentPressed;
+            t.TextOnAccent = ComputeContrastingText(accent);
 
             if (t.IsDark)
             {
-                // Almost-zero overlay so WCA Acrylic frosted blur shines through both cards cleanly
-                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
-                t.FooterTintBrush = MakeBrush(Color.FromArgb(0x36, 0x04, 0x06, 0x0A));
-                t.DividerBrush = MakeBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-                t.CardSurfaceBrush = MakeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                t.CardBorderBrush = MakeBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+                t.FooterTint = Color.FromArgb(62, 4, 6, 10);
+                t.Divider = Color.FromArgb(26, 255, 255, 255);
+                t.CardSurface = Color.FromArgb(22, 255, 255, 255);
+                t.CardBorder = Color.FromArgb(30, 255, 255, 255);
 
-                t.TextPrimaryBrush = MakeBrush(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
-                t.TextSecondaryBrush = MakeBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
-                t.TextMutedBrush = MakeBrush(Color.FromArgb(0x82, 0xFF, 0xFF, 0xFF));
+                t.TextPrimary = Color.FromArgb(255, 255, 255, 255);
+                t.TextSecondary = Color.FromArgb(204, 255, 255, 255);
+                t.TextMuted = Color.FromArgb(132, 255, 255, 255);
 
-                t.SubtleHoverBrush = MakeBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-                t.SubtlePressedBrush = MakeBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+                t.SubtleHover = Color.FromArgb(28, 255, 255, 255);
+                t.SubtlePressed = Color.FromArgb(18, 255, 255, 255);
 
-                t.ControlFillBrush = MakeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                t.ControlHoverBrush = MakeBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
-                t.ControlPressedBrush = MakeBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
-                t.ControlBorderBrush = MakeBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
+                t.ControlFill = Color.FromArgb(22, 255, 255, 255);
+                t.ControlHover = Color.FromArgb(36, 255, 255, 255);
+                t.ControlPressed = Color.FromArgb(18, 255, 255, 255);
+                t.ControlBorder = Color.FromArgb(32, 255, 255, 255);
 
-                t.SliderTrackBrush = MakeBrush(Color.FromArgb(0x46, 0xFF, 0xFF, 0xFF));
-                t.SliderMutedFillBrush = MakeBrush(Color.FromArgb(0x74, 0xFF, 0xFF, 0xFF));
-                t.SliderThumbOuterBrush = MakeBrush(Color.FromArgb(0xFF, 0x45, 0x48, 0x4D));
-                t.SliderThumbBorderBrush = MakeBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+                t.SliderTrack = Color.FromArgb(72, 255, 255, 255);
+                t.SliderMutedFill = Color.FromArgb(118, 255, 255, 255);
+                t.SliderThumbOuter = Color.FromArgb(255, 69, 72, 77);
+                t.SliderThumbBorder = Color.FromArgb(56, 255, 255, 255);
             }
             else
             {
-                t.WindowTintBrush = MakeBrush(Color.FromArgb(0x01, 0xFF, 0xFF, 0xFF));
-                t.FooterTintBrush = MakeBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
-                t.DividerBrush = MakeBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                t.CardSurfaceBrush = MakeBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
-                t.CardBorderBrush = MakeBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
+                t.FooterTint = Color.FromArgb(24, 0, 0, 0);
+                t.Divider = Color.FromArgb(22, 0, 0, 0);
+                t.CardSurface = Color.FromArgb(150, 255, 255, 255);
+                t.CardBorder = Color.FromArgb(24, 0, 0, 0);
 
-                t.TextPrimaryBrush = MakeBrush(Color.FromArgb(0xE4, 0x00, 0x00, 0x00));
-                t.TextSecondaryBrush = MakeBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00));
-                t.TextMutedBrush = MakeBrush(Color.FromArgb(0x64, 0x00, 0x00, 0x00));
+                t.TextPrimary = Color.FromArgb(230, 0, 0, 0);
+                t.TextSecondary = Color.FromArgb(160, 0, 0, 0);
+                t.TextMuted = Color.FromArgb(105, 0, 0, 0);
 
-                t.SubtleHoverBrush = MakeBrush(Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
-                t.SubtlePressedBrush = MakeBrush(Color.FromArgb(0x08, 0x00, 0x00, 0x00));
+                t.SubtleHover = Color.FromArgb(16, 0, 0, 0);
+                t.SubtlePressed = Color.FromArgb(10, 0, 0, 0);
 
-                t.ControlFillBrush = MakeBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
-                t.ControlHoverBrush = MakeBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
-                t.ControlPressedBrush = MakeBrush(Color.FromArgb(0x96, 0xFF, 0xFF, 0xFF));
-                t.ControlBorderBrush = MakeBrush(Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+                t.ControlFill = Color.FromArgb(175, 255, 255, 255);
+                t.ControlHover = Color.FromArgb(225, 255, 255, 255);
+                t.ControlPressed = Color.FromArgb(145, 255, 255, 255);
+                t.ControlBorder = Color.FromArgb(26, 0, 0, 0);
 
-                t.SliderTrackBrush = MakeBrush(Color.FromArgb(0x36, 0x00, 0x00, 0x00));
-                t.SliderMutedFillBrush = MakeBrush(Color.FromArgb(0x62, 0x00, 0x00, 0x00));
-                t.SliderThumbOuterBrush = MakeBrush(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
-                t.SliderThumbBorderBrush = MakeBrush(Color.FromArgb(0x28, 0x00, 0x00, 0x00));
+                t.SliderTrack = Color.FromArgb(56, 0, 0, 0);
+                t.SliderMutedFill = Color.FromArgb(100, 0, 0, 0);
+                t.SliderThumbOuter = Color.FromArgb(255, 255, 255, 255);
+                t.SliderThumbBorder = Color.FromArgb(44, 0, 0, 0);
             }
 
             return t;
@@ -138,7 +138,6 @@ namespace YamahaFlyout
                     {
                         object sys = key.GetValue("SystemUsesLightTheme");
                         if (sys is int) return ((int)sys) != 0;
-
                         object apps = key.GetValue("AppsUseLightTheme");
                         if (apps is int) return ((int)apps) != 0;
                     }
@@ -150,10 +149,9 @@ namespace YamahaFlyout
 
         private static void ReadFluentAccentColors(bool isDark, out Color primary, out Color hover, out Color pressed)
         {
-            // Defaults matching Windows 11 Fluent Blue
-            primary = isDark ? Color.FromRgb(0x60, 0xCD, 0xFF) : Color.FromRgb(0x00, 0x5F, 0xB8);
-            hover = isDark ? Color.FromRgb(0x78, 0xD5, 0xFF) : Color.FromRgb(0x19, 0x6F, 0xBF);
-            pressed = isDark ? Color.FromRgb(0x4C, 0xB8, 0xE8) : Color.FromRgb(0x00, 0x4E, 0x99);
+            primary = isDark ? Color.FromArgb(255, 96, 205, 255) : Color.FromArgb(255, 0, 95, 184);
+            hover = isDark ? Color.FromArgb(255, 120, 213, 255) : Color.FromArgb(255, 25, 111, 191);
+            pressed = isDark ? Color.FromArgb(255, 76, 184, 232) : Color.FromArgb(255, 0, 78, 153);
 
             try
             {
@@ -164,19 +162,17 @@ namespace YamahaFlyout
                         byte[] palette = key.GetValue("AccentPalette") as byte[];
                         if (palette != null && palette.Length >= 24)
                         {
-                            // Windows 11 AccentPalette layout (4 bytes each: R, G, B, A):
-                            // 0=Light3, 1=Light2 (Dark mode primary), 2=Light1, 3=Base (Light mode primary), 4=Dark1
                             if (isDark)
                             {
-                                primary = Color.FromRgb(palette[4], palette[5], palette[6]);     // Light2
-                                hover = Blend(primary, Colors.White, 0.12);
-                                pressed = Color.FromRgb(palette[8], palette[9], palette[10]);    // Light1
+                                primary = Color.FromArgb(255, palette[4], palette[5], palette[6]);
+                                hover = Blend(primary, Color.White, 0.12);
+                                pressed = Color.FromArgb(255, palette[8], palette[9], palette[10]);
                             }
                             else
                             {
-                                primary = Color.FromRgb(palette[12], palette[13], palette[14]);  // Base
-                                hover = Blend(primary, Colors.White, 0.10);
-                                pressed = Color.FromRgb(palette[16], palette[17], palette[18]);  // Dark1
+                                primary = Color.FromArgb(255, palette[12], palette[13], palette[14]);
+                                hover = Blend(primary, Color.White, 0.10);
+                                pressed = Color.FromArgb(255, palette[16], palette[17], palette[18]);
                             }
                             return;
                         }
@@ -191,13 +187,10 @@ namespace YamahaFlyout
                         if (val is int)
                         {
                             uint abgr = unchecked((uint)(int)val);
-                            byte r = (byte)(abgr & 0xFF);
-                            byte g = (byte)((abgr >> 8) & 0xFF);
-                            byte b = (byte)((abgr >> 16) & 0xFF);
-                            Color raw = Color.FromRgb(r, g, b);
-                            primary = isDark ? Blend(raw, Colors.White, 0.32) : raw;
-                            hover = Blend(primary, Colors.White, 0.12);
-                            pressed = Blend(primary, Colors.Black, 0.12);
+                            Color raw = Color.FromArgb(255, (byte)(abgr & 0xFF), (byte)((abgr >> 8) & 0xFF), (byte)((abgr >> 16) & 0xFF));
+                            primary = isDark ? Blend(raw, Color.White, 0.32) : raw;
+                            hover = Blend(primary, Color.White, 0.12);
+                            pressed = Blend(primary, Color.Black, 0.12);
                         }
                     }
                 }
@@ -207,23 +200,16 @@ namespace YamahaFlyout
 
         private static Color Blend(Color a, Color b, double amount)
         {
-            byte r = (byte)Math.Max(0, Math.Min(255, Math.Round(a.R + (b.R - a.R) * amount)));
-            byte g = (byte)Math.Max(0, Math.Min(255, Math.Round(a.G + (b.G - a.G) * amount)));
-            byte bl = (byte)Math.Max(0, Math.Min(255, Math.Round(a.B + (b.B - a.B) * amount)));
-            return Color.FromRgb(r, g, bl);
+            int r = Math.Max(0, Math.Min(255, (int)Math.Round(a.R + (b.R - a.R) * amount)));
+            int g = Math.Max(0, Math.Min(255, (int)Math.Round(a.G + (b.G - a.G) * amount)));
+            int bl = Math.Max(0, Math.Min(255, (int)Math.Round(a.B + (b.B - a.B) * amount)));
+            return Color.FromArgb(255, r, g, bl);
         }
 
         private static Color ComputeContrastingText(Color bg)
         {
             double luma = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) / 255.0;
-            return luma > 0.56 ? Color.FromRgb(0x00, 0x00, 0x00) : Color.FromRgb(0xFF, 0xFF, 0xFF);
-        }
-
-        private static SolidColorBrush MakeBrush(Color c)
-        {
-            var b = new SolidColorBrush(c);
-            b.Freeze();
-            return b;
+            return luma > 0.56 ? Color.FromArgb(255, 0, 0, 0) : Color.FromArgb(255, 255, 255, 255);
         }
     }
 }

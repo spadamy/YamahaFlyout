@@ -5,11 +5,8 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace YamahaFlyout
@@ -29,9 +26,8 @@ namespace YamahaFlyout
         public string VolumeUnit { get; set; }
         public string ActiveInput { get; set; }
 
-        // Net/USB / Spotify / AirPlay / Bluetooth playback metadata
         public string PlayInput { get; set; }
-        public string PlaybackStatus { get; set; } // "play", "pause", "stop", "fast_reverse", "fast_forward"
+        public string PlaybackStatus { get; set; }
         public string Track { get; set; }
         public string Artist { get; set; }
         public string Album { get; set; }
@@ -66,7 +62,6 @@ namespace YamahaFlyout
             if (IsMuted) return "Wycisz.";
             if (IsDbVolume)
             {
-                // Format cleanly like "-31.0 dB" or "-31 dB"
                 return VolumeDb.ToString("0.0", CultureInfo.InvariantCulture) + " dB";
             }
             return Volume.ToString(CultureInfo.InvariantCulture);
@@ -117,97 +112,10 @@ namespace YamahaFlyout
         public string Protocol { get; set; }
     }
 
-    #region YXC JSON DTOs
-    [DataContract]
-    internal sealed class YxcDeviceInfo
-    {
-        [DataMember(Name = "response_code")]
-        public int ResponseCode { get; set; }
-
-        [DataMember(Name = "model_name")]
-        public string ModelName { get; set; }
-    }
-
-    [DataContract]
-    internal sealed class YxcActualVolume
-    {
-        [DataMember(Name = "mode")]
-        public string Mode { get; set; }
-
-        [DataMember(Name = "value")]
-        public double Value { get; set; }
-
-        [DataMember(Name = "unit")]
-        public string Unit { get; set; }
-    }
-
-    [DataContract]
-    internal sealed class YxcMainStatus
-    {
-        [DataMember(Name = "response_code")]
-        public int ResponseCode { get; set; }
-
-        [DataMember(Name = "power")]
-        public string Power { get; set; }
-
-        [DataMember(Name = "volume")]
-        public int Volume { get; set; }
-
-        [DataMember(Name = "mute")]
-        public bool Mute { get; set; }
-
-        [DataMember(Name = "max_volume")]
-        public int MaxVolume { get; set; }
-
-        [DataMember(Name = "input")]
-        public string Input { get; set; }
-
-        [DataMember(Name = "actual_volume")]
-        public YxcActualVolume ActualVolume { get; set; }
-    }
-
-    [DataContract]
-    internal sealed class YxcPlayInfo
-    {
-        [DataMember(Name = "response_code")]
-        public int ResponseCode { get; set; }
-
-        [DataMember(Name = "input")]
-        public string Input { get; set; }
-
-        [DataMember(Name = "playback")]
-        public string Playback { get; set; }
-
-        [DataMember(Name = "play_time")]
-        public int PlayTime { get; set; }
-
-        [DataMember(Name = "total_time")]
-        public int TotalTime { get; set; }
-
-        [DataMember(Name = "artist")]
-        public string Artist { get; set; }
-
-        [DataMember(Name = "album")]
-        public string Album { get; set; }
-
-        [DataMember(Name = "track")]
-        public string Track { get; set; }
-
-        [DataMember(Name = "albumart_url")]
-        public string AlbumArtUrl { get; set; }
-
-        [DataMember(Name = "albumart_id")]
-        public int AlbumArtId { get; set; }
-
-        [DataMember(Name = "attribute")]
-        public long Attribute { get; set; }
-    }
-    #endregion
-
     internal sealed class YamahaClient
     {
         private string _ip;
-        private string _protocol; // "musiccast" or "xml"
+        private string _protocol;
         private string _cachedModelName;
         private readonly object _sync = new object();
 
@@ -221,11 +129,6 @@ namespace YamahaFlyout
             get { lock (_sync) { return _protocol; } }
         }
 
-        public string CachedModelName
-        {
-            get { lock (_sync) { return _cachedModelName; } }
-        }
-
         public void Configure(string ip, string protocol, string cachedModel)
         {
             lock (_sync)
@@ -236,9 +139,6 @@ namespace YamahaFlyout
             }
         }
 
-        /// <summary>
-        /// Auto-discovers a Yamaha MusicCast (or legacy XML) receiver on the local private LAN via SSDP.
-        /// </summary>
         public async Task<DiscoveredDevice> DiscoverAsync(int timeoutMs)
         {
             return await Task.Run(() => DiscoverBlocking(timeoutMs));
@@ -249,12 +149,8 @@ namespace YamahaFlyout
             var candidateIps = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Send SSDP M-SEARCH on every active physical IPv4 interface (skipping VPN/loopback)
             var localAddrs = GetActivePrivateLanAddresses();
-            if (localAddrs.Count == 0)
-            {
-                localAddrs.Add(IPAddress.Any);
-            }
+            if (localAddrs.Count == 0) localAddrs.Add(IPAddress.Any);
 
             byte[] searchMsg = Encoding.ASCII.GetBytes(
                 "M-SEARCH * HTTP/1.1\r\n" +
@@ -301,7 +197,6 @@ namespace YamahaFlyout
 
                             if (looksYamaha && seen.Add(ip))
                             {
-                                // Prioritize obvious Yamaha matches at front
                                 candidateIps.Insert(0, ip);
                             }
                             else if (text.IndexOf("MediaRenderer", StringComparison.OrdinalIgnoreCase) >= 0 && seen.Add(ip))
@@ -318,14 +213,10 @@ namespace YamahaFlyout
                 catch { }
                 finally
                 {
-                    if (udp != null)
-                    {
-                        try { udp.Close(); } catch { }
-                    }
+                    if (udp != null) { try { udp.Close(); } catch { } }
                 }
             }
 
-            // Probe discovered candidates directly via MusicCast YXC first, then legacy XML
             for (int i = 0; i < candidateIps.Count; i++)
             {
                 DiscoveredDevice dev = ProbeBlocking(candidateIps[i]);
@@ -344,24 +235,26 @@ namespace YamahaFlyout
         {
             if (!AppConfig.IsPrivateLanIpv4(ip)) return null;
 
-            // 1. MusicCast YXC JSON API (2015+ models, including RX-V4A)
             try
             {
                 string json = HttpGet(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1500);
-                var info = DeserializeJson<YxcDeviceInfo>(json);
-                if (info != null && info.ResponseCode == 0 && !string.IsNullOrEmpty(info.ModelName))
+                var obj = MiniJson.ParseObject(json);
+                if (obj != null && MiniJson.GetInt(obj, "response_code", -1) == 0)
                 {
-                    return new DiscoveredDevice
+                    string model = MiniJson.GetString(obj, "model_name", "");
+                    if (!string.IsNullOrEmpty(model))
                     {
-                        IpAddress = ip,
-                        ModelName = info.ModelName.Trim(),
-                        Protocol = "musiccast"
-                    };
+                        return new DiscoveredDevice
+                        {
+                            IpAddress = ip,
+                            ModelName = model.Trim(),
+                            Protocol = "musiccast"
+                        };
+                    }
                 }
             }
             catch { }
 
-            // 2. Legacy Yamaha HTTP XML API (2010-2015 models)
             try
             {
                 string xml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><System><Config>GetParam</Config></System></YAMAHA_AV>", 1500);
@@ -425,46 +318,46 @@ namespace YamahaFlyout
                     try
                     {
                         string devJson = HttpGet(ip, "/YamahaExtendedControl/v1/system/getDeviceInfo", 1500);
-                        var info = DeserializeJson<YxcDeviceInfo>(devJson);
-                        if (info != null && info.ResponseCode == 0 && !string.IsNullOrEmpty(info.ModelName))
+                        var info = MiniJson.ParseObject(devJson);
+                        if (info != null && MiniJson.GetInt(info, "response_code", -1) == 0)
                         {
-                            state.ModelName = info.ModelName.Trim();
-                            lock (_sync) { _cachedModelName = state.ModelName; }
+                            string m = MiniJson.GetString(info, "model_name", "");
+                            if (!string.IsNullOrEmpty(m))
+                            {
+                                state.ModelName = m.Trim();
+                                lock (_sync) { _cachedModelName = state.ModelName; }
+                            }
                         }
                     }
                     catch { }
                 }
 
-                string stJson = HttpGet(ip, "/YamahaExtendedControl/v1/main/getStatus", 2000);
-                var st = DeserializeJson<YxcMainStatus>(stJson);
-                if (st == null || st.ResponseCode != 0)
+                string stJson = HttpGet(ip, "/YamahaExtendedControl/v1/main/getStatus", 1800);
+                var st = MiniJson.ParseObject(stJson);
+                if (st == null || MiniJson.GetInt(st, "response_code", -1) != 0)
                 {
                     state.Connected = false;
                     return state;
                 }
 
                 state.Connected = true;
-                state.IsPoweredOn = string.Equals(st.Power, "on", StringComparison.OrdinalIgnoreCase);
-                state.Volume = st.Volume;
-                state.MaxVolume = st.MaxVolume > 0 ? st.MaxVolume : 161;
-                state.IsMuted = st.Mute;
-                state.ActiveInput = st.Input ?? "";
+                state.IsPoweredOn = string.Equals(MiniJson.GetString(st, "power", ""), "on", StringComparison.OrdinalIgnoreCase);
+                state.Volume = MiniJson.GetInt(st, "volume", 0);
+                int maxVol = MiniJson.GetInt(st, "max_volume", 161);
+                state.MaxVolume = maxVol > 0 ? maxVol : 161;
+                state.IsMuted = MiniJson.GetBool(st, "mute", false);
+                state.ActiveInput = MiniJson.GetString(st, "input", "");
 
-                if (st.ActualVolume != null && string.Equals(st.ActualVolume.Mode, "db", StringComparison.OrdinalIgnoreCase))
+                var actual = MiniJson.GetObject(st, "actual_volume");
+                if (actual != null)
                 {
-                    state.IsDbVolume = true;
-                    state.VolumeDb = st.ActualVolume.Value;
-                    state.VolumeUnit = string.IsNullOrEmpty(st.ActualVolume.Unit) ? "dB" : st.ActualVolume.Unit;
-                }
-                else if (st.ActualVolume != null)
-                {
-                    state.IsDbVolume = false;
-                    state.VolumeDb = st.ActualVolume.Value;
-                    state.VolumeUnit = st.ActualVolume.Unit ?? "";
+                    string mode = MiniJson.GetString(actual, "mode", "");
+                    state.IsDbVolume = string.Equals(mode, "db", StringComparison.OrdinalIgnoreCase);
+                    state.VolumeDb = MiniJson.GetDouble(actual, "value", (state.Volume * 0.5) - 80.5);
+                    state.VolumeUnit = MiniJson.GetString(actual, "unit", state.IsDbVolume ? "dB" : "");
                 }
                 else
                 {
-                    // Fallback calculation for standard RX-V receivers
                     state.IsDbVolume = state.MaxVolume >= 150;
                     state.VolumeDb = (state.Volume * 0.5) - 80.5;
                     state.VolumeUnit = "dB";
@@ -475,19 +368,20 @@ namespace YamahaFlyout
                     try
                     {
                         string playJson = HttpGet(ip, "/YamahaExtendedControl/v1/netusb/getPlayInfo", 1500);
-                        var play = DeserializeJson<YxcPlayInfo>(playJson);
-                        if (play != null && play.ResponseCode == 0)
+                        var play = MiniJson.ParseObject(playJson);
+                        if (play != null && MiniJson.GetInt(play, "response_code", -1) == 0)
                         {
-                            state.PlayInput = play.Input ?? "";
-                            state.PlaybackStatus = play.Playback ?? "stop";
-                            state.Track = play.Track ?? "";
-                            state.Artist = play.Artist ?? "";
-                            state.Album = play.Album ?? "";
-                            state.AlbumArtUrl = play.AlbumArtUrl ?? "";
-                            state.AlbumArtId = play.AlbumArtId;
-                            state.PlayTimeSec = play.PlayTime > 0 ? play.PlayTime : 0;
-                            state.TotalTimeSec = play.TotalTime > 0 ? play.TotalTime : 0;
-                            // YXC attribute bit 24 (0x01000000) or total_time > 0 indicates time seeking availability
+                            state.PlayInput = MiniJson.GetString(play, "input", "");
+                            state.PlaybackStatus = MiniJson.GetString(play, "playback", "stop");
+                            state.Track = MiniJson.GetString(play, "track", "");
+                            state.Artist = MiniJson.GetString(play, "artist", "");
+                            state.Album = MiniJson.GetString(play, "album", "");
+                            state.AlbumArtUrl = MiniJson.GetString(play, "albumart_url", "");
+                            state.AlbumArtId = MiniJson.GetInt(play, "albumart_id", 0);
+                            int pt = MiniJson.GetInt(play, "play_time", 0);
+                            int tt = MiniJson.GetInt(play, "total_time", 0);
+                            state.PlayTimeSec = pt > 0 ? pt : 0;
+                            state.TotalTimeSec = tt > 0 ? tt : 0;
                             state.CanSeek = state.TotalTimeSec > 0;
                         }
                     }
@@ -516,7 +410,7 @@ namespace YamahaFlyout
 
             try
             {
-                string xml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>", 2000);
+                string xml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>", 1800);
                 if (string.IsNullOrEmpty(xml))
                 {
                     state.Connected = false;
@@ -524,18 +418,12 @@ namespace YamahaFlyout
                 }
 
                 state.Connected = true;
-                string power = ExtractXmlTag(xml, "Power");
-                state.IsPoweredOn = string.Equals(power, "On", StringComparison.OrdinalIgnoreCase);
+                state.IsPoweredOn = string.Equals(ExtractXmlTag(xml, "Power"), "On", StringComparison.OrdinalIgnoreCase);
+                state.IsMuted = string.Equals(ExtractXmlTag(xml, "Mute"), "On", StringComparison.OrdinalIgnoreCase);
+                state.ActiveInput = ExtractXmlTag(xml, "Input_Sel");
 
-                string mute = ExtractXmlTag(xml, "Mute");
-                state.IsMuted = string.Equals(mute, "On", StringComparison.OrdinalIgnoreCase);
-
-                string input = ExtractXmlTag(xml, "Input_Sel");
-                state.ActiveInput = input ?? "";
-
-                string volVal = ExtractXmlTag(xml, "Val");
                 int tenthsDb;
-                if (int.TryParse(volVal, out tenthsDb))
+                if (int.TryParse(ExtractXmlTag(xml, "Val"), out tenthsDb))
                 {
                     state.VolumeDb = tenthsDb / 10.0;
                     int raw = (int)Math.Round((state.VolumeDb + 80.5) * 2.0);
@@ -548,10 +436,7 @@ namespace YamahaFlyout
                     {
                         string pXml = HttpPostXml(ip, "<YAMAHA_AV cmd=\"GET\"><NET_RADIO><Play_Info>GetParam</Play_Info></NET_RADIO></YAMAHA_AV>", 1200);
                         string pb = ExtractXmlTag(pXml, "Playback_Info");
-                        if (!string.IsNullOrEmpty(pb))
-                        {
-                            state.PlaybackStatus = pb.ToLowerInvariant();
-                        }
+                        if (!string.IsNullOrEmpty(pb)) state.PlaybackStatus = pb.ToLowerInvariant();
                     }
                     catch { }
                 }
@@ -578,11 +463,10 @@ namespace YamahaFlyout
                     if (proto == "xml")
                     {
                         string val = on ? "On" : "Standby";
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Power_Control><Power>" + val + "</Power></Power_Control></Main_Zone></YAMAHA_AV>", 2000);
+                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Power_Control><Power>" + val + "</Power></Power_Control></Main_Zone></YAMAHA_AV>", 1800);
                         return true;
                     }
-                    string p = on ? "on" : "standby";
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setPower?power=" + p, 2000);
+                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setPower?power=" + (on ? "on" : "standby"), 1800);
                     return true;
                 }
                 catch { return false; }
@@ -604,10 +488,10 @@ namespace YamahaFlyout
                         int tenths = (int)Math.Round(((volume * 0.5) - 80.5) * 10.0);
                         HttpPostXml(ip,
                             "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Lvl><Val>" + tenths.ToString(CultureInfo.InvariantCulture) + "</Val><Exp>1</Exp><Unit>dB</Unit></Lvl></Volume></Main_Zone></YAMAHA_AV>",
-                            1800);
+                            1600);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setVolume?volume=" + volume.ToString(CultureInfo.InvariantCulture), 1800);
+                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setVolume?volume=" + volume.ToString(CultureInfo.InvariantCulture), 1600);
                     return true;
                 }
                 catch { return false; }
@@ -626,22 +510,16 @@ namespace YamahaFlyout
                 {
                     if (proto == "xml")
                     {
-                        string val = mute ? "On" : "Off";
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Mute>" + val + "</Mute></Volume></Main_Zone></YAMAHA_AV>", 1800);
+                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Volume><Mute>" + (mute ? "On" : "Off") + "</Mute></Volume></Main_Zone></YAMAHA_AV>", 1600);
                         return true;
                     }
-                    string m = mute ? "true" : "false";
-                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setMute?enable=" + m, 1800);
+                    HttpGet(ip, "/YamahaExtendedControl/v1/main/setMute?enable=" + (mute ? "true" : "false"), 1600);
                     return true;
                 }
                 catch { return false; }
             });
         }
 
-        /// <summary>
-        /// Valid commands: play_pause, play, pause, stop, previous, next,
-        /// fast_reverse_start, fast_reverse_end, fast_forward_start, fast_forward_end
-        /// </summary>
         public async Task<bool> SetPlaybackAsync(string command)
         {
             string ip = IpAddress;
@@ -658,11 +536,10 @@ namespace YamahaFlyout
                         if (command == "previous") xmlCmd = "Skip Rev";
                         else if (command == "next") xmlCmd = "Skip Fwd";
                         else if (command == "play") xmlCmd = "Play";
-                        else if (command == "play_pause") xmlCmd = "Pause";
-                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Play_Control><Playback>" + xmlCmd + "</Playback></Play_Control></Main_Zone></YAMAHA_AV>", 1800);
+                        HttpPostXml(ip, "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Play_Control><Playback>" + xmlCmd + "</Playback></Play_Control></Main_Zone></YAMAHA_AV>", 1600);
                         return true;
                     }
-                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayback?playback=" + Uri.EscapeDataString(command), 1800);
+                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayback?playback=" + Uri.EscapeDataString(command), 1600);
                     return true;
                 }
                 catch { return false; }
@@ -680,7 +557,7 @@ namespace YamahaFlyout
             {
                 try
                 {
-                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1800);
+                    HttpGet(ip, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1600);
                     return true;
                 }
                 catch { return false; }
@@ -704,8 +581,8 @@ namespace YamahaFlyout
                 {
                     var req = (HttpWebRequest)WebRequest.Create("http://" + ip + trimmed);
                     req.Method = "GET";
-                    req.Timeout = 2500;
-                    req.ReadWriteTimeout = 2500;
+                    req.Timeout = 2200;
+                    req.ReadWriteTimeout = 2200;
                     req.KeepAlive = false;
                     req.Proxy = null;
 
@@ -719,16 +596,13 @@ namespace YamahaFlyout
                         while ((read = stream.Read(buf, 0, buf.Length)) > 0)
                         {
                             total += read;
-                            if (total > 2 * 1024 * 1024) return null; // 2 MB cap
+                            if (total > 2 * 1024 * 1024) return null;
                             ms.Write(buf, 0, read);
                         }
                         return ms.ToArray();
                     }
                 }
-                catch
-                {
-                    return null;
-                }
+                catch { return null; }
             });
         }
 
@@ -771,17 +645,6 @@ namespace YamahaFlyout
             using (var reader = new StreamReader(stream, Encoding.UTF8))
             {
                 return reader.ReadToEnd();
-            }
-        }
-
-        private static T DeserializeJson<T>(string json) where T : class
-        {
-            if (string.IsNullOrEmpty(json)) return null;
-            byte[] bytes = Encoding.UTF8.GetBytes(json);
-            using (var ms = new MemoryStream(bytes))
-            {
-                var ser = new DataContractJsonSerializer(typeof(T));
-                return ser.ReadObject(ms) as T;
             }
         }
 

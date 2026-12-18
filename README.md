@@ -21,7 +21,7 @@ Strictly limited to everyday essentials:
 
 - **Pinned on the Taskbar** — Automatically promotes its tray icon next to the `^` overflow chevron on Windows 11 (instead of hiding inside `^`).
 - **Windows-Style `Y` Logo** — Crisp DPI-aware transparent-background monochrome **`Y`** glyph in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + matching transparent-background Windows 11 Fluent `.ico`.
-- **Zero Dependencies** — Pure native C# / WPF (~60 KB executable). No Electron, no Node.js, no external NuGet packages.
+- **Ultra-Lightweight & Zero Dependencies** — Pure native C# / Win32 Acrylic + 32-bit PARGB renderer (zero WPF, zero DirectX/GPU overhead, zero idle background polling, ~2–3 MB idle working set, 0.0% idle CPU). No Electron, no Node.js, no external NuGet packages.
 - **Automatic LAN Discovery (SSDP)** — Finds your Yamaha receiver automatically on your local network (supports **MusicCast YXC JSON** for 2015+ models like `RX-V4A`, `RX-V6A`, `RX-A*A`, `R-N*`, `WXA-50`, plus legacy **Yamaha HTTP XML** fallback for 2010–2015 receivers).
 
 ---

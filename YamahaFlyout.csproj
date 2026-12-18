@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <ApplicationManifest>src\app.manifest</ApplicationManifest>
@@ -15,6 +14,7 @@
 
   <ItemGroup>
     <Compile Include="src\AssemblyInfo.cs" />
+    <Compile Include="src\MiniJson.cs" />
     <Compile Include="src\NativeMethods.cs" />
     <Compile Include="src\AppConfig.cs" />
     <Compile Include="src\YamahaLogo.cs" />

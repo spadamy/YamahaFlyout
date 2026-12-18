@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -13,25 +11,24 @@ namespace YamahaFlyout
 
         public const int GWL_EXSTYLE = -20;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
-        public const int WS_EX_NOACTIVATE = 0x08000000;
 
+        public const int WM_PAINT = 0x000F;
+        public const int WM_ERASEBKGND = 0x0014;
         public const int WM_NCCALCSIZE = 0x0083;
-        public const int WM_NCHITTEST = 0x0084;
         public const int WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
         public const int WM_SETTINGCHANGE = 0x001A;
-        public const int WM_DPICHANGED = 0x02E0;
 
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWA_BORDER_COLOR = 34;
-        public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
         public const int DWMWCP_ROUND = 2;
 
-        // Windows 11 22H2+ Backdrop types
-        public const int DWMSBT_MAINWINDOW = 2;      // Mica
-        public const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic (used by Windows 11 Quick Settings / Volume flyout)
-        public const int DWMSBT_TABBEDWINDOW = 4;    // Mica Alt
+        public const int WCA_ACCENT_POLICY = 19;
+        public const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+
+        public const uint SRCCOPY = 0x00CC0020;
+        public const uint DIB_RGB_COLORS = 0;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct MARGINS
@@ -40,22 +37,6 @@ namespace YamahaFlyout
             public int Right;
             public int Top;
             public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct RECT
-        {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct POINT
-        {
-            public int X;
-            public int Y;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -75,8 +56,43 @@ namespace YamahaFlyout
             public int SizeOfData;
         }
 
-        public const int WCA_ACCENT_POLICY = 19;
-        public const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BITMAPINFOHEADER
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BITMAPINFO
+        {
+            public BITMAPINFOHEADER bmiHeader;
+            public uint bmiColors;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct PAINTSTRUCT
+        {
+            public IntPtr hdc;
+            public bool fErase;
+            public int rcPaintLeft;
+            public int rcPaintTop;
+            public int rcPaintRight;
+            public int rcPaintBottom;
+            public bool fRestore;
+            public bool fIncUpdate;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+            public byte[] rgbReserved;
+        }
 
         [DllImport("user32.dll")]
         public static extern int GetSystemMetrics(int nIndex);
@@ -93,32 +109,38 @@ namespace YamahaFlyout
         public static extern IntPtr GetForegroundWindow();
 
         [DllImport("user32.dll")]
+        public static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
+
+        [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GetCursorPos(out POINT lpPoint);
+        public static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
-        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetDC(IntPtr hWnd);
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
-        private static extern IntPtr GetWindowLong32(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")]
+        public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
-        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLong", SetLastError = true)]
-        private static extern IntPtr SetWindowLong32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool DeleteDC(IntPtr hdc);
 
-        public static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)
-        {
-            if (IntPtr.Size == 8) return GetWindowLongPtr64(hWnd, nIndex);
-            return GetWindowLong32(hWnd, nIndex);
-        }
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
 
-        public static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
-        {
-            if (IntPtr.Size == 8) return SetWindowLongPtr64(hWnd, nIndex, dwNewLong);
-            return SetWindowLong32(hWnd, nIndex, dwNewLong);
-        }
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, uint dwRop);
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -132,6 +154,29 @@ namespace YamahaFlyout
         [DllImport("shell32.dll")]
         private static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
 
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr minimumWorkingSetSize, IntPtr maximumWorkingSetSize);
+
+        [DllImport("psapi.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        public static void TrimMemory()
+        {
+            try
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                IntPtr proc = GetCurrentProcess();
+                SetProcessWorkingSetSize(proc, new IntPtr(-1), new IntPtr(-1));
+                EmptyWorkingSet(proc);
+            }
+            catch { }
+        }
+
         public static int GetWindowsBuildNumber()
         {
             try
@@ -142,10 +187,7 @@ namespace YamahaFlyout
                     {
                         object val = key.GetValue("CurrentBuildNumber");
                         int build;
-                        if (val != null && int.TryParse(val.ToString(), out build))
-                        {
-                            return build;
-                        }
+                        if (val != null && int.TryParse(val.ToString(), out build)) return build;
                     }
                 }
             }
@@ -159,28 +201,21 @@ namespace YamahaFlyout
 
             int build = GetWindowsBuildNumber();
 
-            // Dark/Light polarity
             int useDark = isDark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, Marshal.SizeOf(typeof(int)));
 
-            // Native Windows 11 8px rounded corners + subtle Fluent 1px border (22000+)
             if (build >= 22000)
             {
                 int corner = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, Marshal.SizeOf(typeof(int)));
 
-                // Subtle Fluent hairline border (COLORREF = 0x00BBGGRR)
                 int borderColor = isDark ? 0x00484B50 : 0x00D0D4DA;
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, Marshal.SizeOf(typeof(int)));
             }
 
-            // Extend frame into client area for clean shadow & frameless Acrylic composition
             var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
             DwmExtendFrameIntoClientArea(hwnd, ref margins);
 
-            // Use ACCENT_ENABLE_ACRYLICBLURBEHIND so BOTH stacked cards stay genuinely translucent
-            // frosted acrylic simultaneously (unlike DWMSBT_TRANSIENTWINDOW, which turns opaque when inactive).
-            // GradientColor is AABBGGRR (~49% frosted dark slate in dark mode, ~56% frosted light glass in light mode).
             var accent = new AccentPolicy
             {
                 AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
@@ -206,19 +241,6 @@ namespace YamahaFlyout
             }
         }
 
-        public static void HideFromAltTab(IntPtr hwnd)
-        {
-            if (hwnd == IntPtr.Zero) return;
-            long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-            ex |= WS_EX_TOOLWINDOW;
-            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
-        }
-
-        /// <summary>
-        /// Promotes this application's Windows 11 tray icon out of the "^" overflow menu
-        /// directly onto the taskbar notification area (HKCU\Control Panel\NotifyIconSettings).
-        /// Returns true if a matching Explorer entry was found and updated.
-        /// </summary>
         public static bool TryPromoteTrayIconToTaskbar(string exePath, string tooltipPrefix)
         {
             if (string.IsNullOrEmpty(exePath)) return false;
