@@ -20,12 +20,12 @@ function Draw-FrontSpeaker {
         [bool]$forAppIcon = $false
     )
 
-    [float]$cabW = $scale * 0.62
-    [float]$cabH = $scale * 0.88
+    [float]$cabW = $scale * 0.68
+    [float]$cabH = $scale * 0.90
     [float]$x = $cx - ($cabW / 2.0)
     [float]$y = $cy - ($cabH / 2.0)
-    [float]$corner = [Math]::Max(1.8, ($scale * 0.115))
-    [float]$stroke = [Math]::Max(1.2, ($scale * 0.068))
+    [float]$corner = [Math]::Max(2.0, ($scale * 0.125))
+    [float]$stroke = [Math]::Max(1.85, ($scale * 0.105))
 
     [float]$d = $corner * 2.0
     $cabPath = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -38,7 +38,7 @@ function Draw-FrontSpeaker {
     # Optional subtle drop shadow for large Explorer icon (background stays 100% transparent)
     if ($forAppIcon -and $scale -ge 30) {
         [float]$shOff = [Math]::Max(1.0, ($scale * 0.025))
-        $shPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(85, 0, 0, 0), [float]($stroke * 1.15))
+        $shPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(85, 0, 0, 0), [float]($stroke * 1.1))
         $shPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
         $state = $g.Save()
         $g.TranslateTransform([float]0.0, $shOff)
@@ -47,35 +47,35 @@ function Draw-FrontSpeaker {
         $shPen.Dispose()
     }
 
-    # Cabinet outline (crisp Windows 11 Segoe Fluent stroke)
+    # Cabinet outline (bold Windows-style stroke)
     $pen = New-Object System.Drawing.Pen($color, $stroke)
     $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
     $g.DrawPath($pen, $cabPath)
     $cabPath.Dispose()
 
-    # Upper tweeter (clean small ring with clear separation from woofer)
+    # Upper tweeter (bold dot at small sizes, crisp bold ring with clean separation at larger sizes)
     [float]$twY = $y + ($cabH * 0.24)
-    [float]$twR = $scale * 0.080
-    if ($scale -le 20) {
+    [float]$twR = $scale * 0.082
+    if ($scale -le 24) {
         $twBrush = New-Object System.Drawing.SolidBrush($color)
-        [float]$dotR = [Math]::Max(1.2, ($scale * 0.082))
+        [float]$dotR = [Math]::Max(1.55, ($scale * 0.092))
         $g.FillEllipse($twBrush, [float]($cx - $dotR), [float]($twY - $dotR), [float]($dotR * 2.0), [float]($dotR * 2.0))
         $twBrush.Dispose()
     }
     else {
-        $twPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.15, ($stroke * 0.90)))
+        $twPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.65, ($stroke * 0.72)))
         $g.DrawEllipse($twPen, [float]($cx - $twR), [float]($twY - $twR), [float]($twR * 2.0), [float]($twR * 2.0))
         $twPen.Dispose()
     }
 
-    # Lower woofer (larger crisp ring + center dust-cap dot)
-    [float]$wfY = $y + ($cabH * 0.67)
-    [float]$wfR = $scale * 0.175
-    $wfPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.15, ($stroke * 0.92)))
+    # Lower woofer (bold crisp ring + center dust-cap dot)
+    [float]$wfY = $y + ($cabH * 0.675)
+    [float]$wfR = $scale * 0.172
+    $wfPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.65, ($stroke * 0.78)))
     $g.DrawEllipse($wfPen, [float]($cx - $wfR), [float]($wfY - $wfR), [float]($wfR * 2.0), [float]($wfR * 2.0))
     $wfPen.Dispose()
 
-    [float]$capR = [Math]::Max(1.0, ($scale * 0.052))
+    [float]$capR = [Math]::Max(1.25, ($scale * 0.058))
     $capBrush = New-Object System.Drawing.SolidBrush($color)
     $g.FillEllipse($capBrush, [float]($cx - $capR), [float]($wfY - $capR), [float]($capR * 2.0), [float]($capR * 2.0))
     $capBrush.Dispose()
