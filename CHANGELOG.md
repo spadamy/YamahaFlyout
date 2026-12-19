@@ -2,6 +2,11 @@
 
 All notable changes to **Yamaha Flyout** will be documented in this file.
 
+## [1.1.1] - 2026-12-19
+
+### Changed
+- Taskbar speaker tray icon now stays pure crisp white (on dark taskbar) / full dark (on light taskbar) at 100% opacity in all power and connection states (ON, Standby, and Disconnected), matching native Windows 11 system tray icons at all times.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added

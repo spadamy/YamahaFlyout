@@ -21,7 +21,7 @@ Aplikacja skupia się wyłącznie na najważniejszych funkcjach codziennego ster
 ### Integracja z Windows 11
 
 - **Widoczna od razu obok strzałki `^`** — przy pierwszym uruchomieniu automatycznie promuje swoją ikonę w zasobniku Windows 11 bezpośrednio na pasek zadań (nie chowa się pod `^`).
-- **Windowsowe logo głośnika od przodu na przezroczystym tle** — ostra, monochromatyczna kolumna głośnikowa w stylu ikon systemowych Windows 11 (automatycznie dostosowuje się do jasnego/ciemnego paska i przyciemnia się w trybie czuwania) oraz przezroczysta ikona aplikacji `.ico`.
+- **Windowsowe logo głośnika od przodu na przezroczystym tle** — ostra, monochromatyczna kolumna głośnikowa w stylu ikon systemowych Windows 11 (zawsze pełna czysta biel na ciemnym pasku zadań / ciemna na jasnym) oraz przezroczysta ikona aplikacji `.ico`.
 - **Ultralight i zero zależności** — czysty natywny C# + Win32 Acrylic (bez WPF, bez DirectX/GPU, bez odpytywania w tle w spoczynku, ~2–3 MB pamięci roboczej w spoczynku i 0,0% CPU). Bez Node.js i bez Electrona.
 - **Uniwersalne auto-wykrywanie w sieci (SSDP)** — równolegle odnajduje **wszystkie** sterowalne głośniki, soundbary, amplitunery i TV w sieci LAN z szybkim przełącznikiem urządzeń w menu opcji (`⚙` / PPM):
   - **Yamaha MusicCast (YXC JSON)** oraz starsze **Yamaha HTTP XML**,

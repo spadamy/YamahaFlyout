@@ -288,19 +288,30 @@ foreach ($sz in @(16, 20, 24, 32)) {
 }
 Assert-Test "4x supersampled speaker tray icon renders crisp & transparent at 16/20/24/32px (Dark+Light)" $iconsOk
 
-# Verify straight-ARGB icon creation has zero GetHicon() alpha double-premultiplication
-$standbyIco = $mCreateIcon.Invoke($null, @(16, $false, $false, $false, $true))
-$standbyBmp = $standbyIco.ToBitmap()
-$maxStandbyR = 0
-for ($py = 0; $py -lt $standbyBmp.Height; $py++) {
-    for ($px = 0; $px -lt $standbyBmp.Width; $px++) {
-        $pxCol = $standbyBmp.GetPixel($px, $py)
-        if ($pxCol.A -gt 100 -and $pxCol.R -gt $maxStandbyR) { $maxStandbyR = $pxCol.R }
+# Verify tray icon is always full-opacity pure white (A=255, R=255) in ON, Standby, and Disconnected states
+$alwaysWhiteOk = $true
+$stateDetails = @()
+foreach ($stCase in @(
+    @{ Name="ON"; on=$true; conn=$true },
+    @{ Name="Standby"; on=$false; conn=$true },
+    @{ Name="Disconnected"; on=$false; conn=$false }
+)) {
+    $tIco = $mCreateIcon.Invoke($null, @(16, $false, $stCase.on, $false, $stCase.conn))
+    $tBmp = $tIco.ToBitmap()
+    $maxA = 0; $maxR = 0
+    for ($py = 0; $py -lt $tBmp.Height; $py++) {
+        for ($px = 0; $px -lt $tBmp.Width; $px++) {
+            $pxCol = $tBmp.GetPixel($px, $py)
+            if ($pxCol.A -gt $maxA) { $maxA = $pxCol.A }
+            if ($pxCol.A -gt 200 -and $pxCol.R -gt $maxR) { $maxR = $pxCol.R }
+        }
     }
+    $tBmp.Dispose()
+    $tIco.Dispose()
+    $stateDetails += "$($stCase.Name):A=$maxA,R=$maxR"
+    if ($maxA -lt 254 -or $maxR -lt 254) { $alwaysWhiteOk = $false }
 }
-$standbyBmp.Dispose()
-$standbyIco.Dispose()
-Assert-Test "Standby tray icon preserves straight-ARGB white RGB without double-premultiplication" ($maxStandbyR -ge 250) ("maxR=$maxStandbyR")
+Assert-Test "Tray icon stays full-opacity crisp white in ON, Standby, and Disconnected states" $alwaysWhiteOk ($stateDetails -join " | ")
 
 $icoFile = Join-Path $root 'assets\icon.ico'
 $icoBytes = [System.IO.File]::ReadAllBytes($icoFile)

@@ -21,7 +21,7 @@ Strictly limited to everyday essentials:
 ### Windows 11 Integration
 
 - **Pinned on the Taskbar** — Automatically promotes its tray icon next to the `^` overflow chevron on Windows 11 (instead of hiding inside `^`).
-- **Windows-Style Front-Facing Speaker Logo** — Crisp DPI-aware transparent-background monochrome speaker icon in the system tray (adapts automatically to dark/light taskbar and subtly dims in Standby) + matching transparent-background `.ico`.
+- **Windows-Style Front-Facing Speaker Logo** — Crisp DPI-aware transparent-background monochrome speaker icon in the system tray (always full native white on dark taskbar / dark on light taskbar) + matching transparent-background `.ico`.
 - **Ultra-Lightweight & Zero Dependencies** — Pure native C# / Win32 Acrylic + 32-bit PARGB renderer (zero WPF, zero DirectX/GPU overhead, zero idle background polling, ~2–3 MB idle working set, 0.0% idle CPU). No Electron, no Node.js, no external NuGet packages.
 - **Universal Automatic LAN Discovery (SSDP)** — Finds **all** controllable network speakers, soundbars, AV receivers, and TVs on your LAN in parallel, with an instant device switcher inside the frosted Windows 11 options menu (`⚙` / right-click):
   - **Yamaha MusicCast (YXC JSON)** (`RX-V4A`, `RX-V6A`, `RX-A*`, `R-N*`, `WXA-50`, MusicCast speakers)

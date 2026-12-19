@@ -29,14 +29,10 @@ namespace YamahaFlyout
                     hg.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     hg.Clear(Color.Transparent);
 
-                    int alpha;
-                    if (!isConnected) alpha = 145;
-                    else if (!isPoweredOn) alpha = 190;
-                    else alpha = 255;
-
+                    // Always keep full native taskbar brightness (pure white on dark taskbar, crisp dark on light taskbar)
                     Color fg = lightTaskbar
-                        ? Color.FromArgb(alpha, 26, 26, 26)
-                        : Color.FromArgb(alpha, 255, 255, 255);
+                        ? Color.FromArgb(255, 26, 26, 26)
+                        : Color.FromArgb(255, 255, 255, 255);
 
                     DrawFrontSpeakerRaw(hg, hiSize / 2.0f, hiSize / 2.0f, hiSize * 0.94f, fg, pixelSize <= 24);
 
