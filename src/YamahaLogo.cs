@@ -30,8 +30,8 @@ namespace YamahaFlyout
                     hg.Clear(Color.Transparent);
 
                     int alpha;
-                    if (!isConnected) alpha = 120;
-                    else if (!isPoweredOn) alpha = 150;
+                    if (!isConnected) alpha = 145;
+                    else if (!isPoweredOn) alpha = 190;
                     else alpha = 255;
 
                     Color fg = lightTaskbar
@@ -71,18 +71,7 @@ namespace YamahaFlyout
                     fgG.DrawImage(hiBmp, new Rectangle(0, 0, pixelSize, pixelSize), 0, 0, hiSize, hiSize, GraphicsUnit.Pixel, ia);
                 }
 
-                IntPtr hIcon = finalBmp.GetHicon();
-                try
-                {
-                    using (var temp = Icon.FromHandle(hIcon))
-                    {
-                        return (Icon)temp.Clone();
-                    }
-                }
-                finally
-                {
-                    NativeMethods.DestroyIcon(hIcon);
-                }
+                return NativeMethods.CreateIconFromBitmap(finalBmp);
             }
         }
 

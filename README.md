@@ -16,6 +16,7 @@ Strictly limited to everyday essentials:
 - **Play / Pause** — Smart hybrid playback control: shows live track title, artist, and rounded 64×64 album art from **Yamaha MusicCast** (*Spotify Connect, AirPlay, Bluetooth, TIDAL, Qobuz, USB*) **and automatically detects Windows streaming apps via SMTC** (*Spotify, YouTube / YouTube Music in Opera/Chrome/Edge/Firefox, Apple Music, TIDAL, SoundCloud, VLC*) when your receiver is on a PC input like `HDMI`.
 - **Previous / Next & Seeking** — Click solid `⏮` / `⏭` glyphs to skip tracks, **press and hold** to fast-rewind / fast-forward (or scrub ±5 s on Windows streaming apps), or click/drag the live progress bar to seek.
 - **Volume & Mute** — Authentic Windows 11 Fluent slider (with hover/press thumb animation, mouse-wheel adjustment, and live dB / numeric readout), mute tile, and dynamic speaker button.
+- **Input Switcher** — Click the Fluent input button right in the control card footer (or press `I`) to switch between HDMI inputs (PC, consoles, TV), Audio, Bluetooth, USB, and streaming sources, complete with connected device names on Yamaha MusicCast/XML and Denon/Marantz AVRs.
 
 ### Windows 11 Integration
 
@@ -32,7 +33,7 @@ Strictly limited to everyday essentials:
 
 ## Quick Start
 
-1. Download `YamahaFlyout.exe` from **Releases** (or build it yourself in 2 seconds — see below).
+1. Download `YamahaFlyout.exe` from [Releases](https://github.com/spadamy/YamahaFlyout/releases) (or build it yourself in 2 seconds — see below).
 2. Run **`YamahaFlyout.exe`**.
 3. The transparent-background front-facing speaker icon appears directly on your taskbar next to `^`.
 4. **Left-click** the icon to open the flyout; **Right-click** for quick actions (*Power*, *Mute*, *Discover on LAN*, *Set IP manually*, *Pin next to chevron*, *Start with Windows*, *Exit*).
@@ -47,6 +48,7 @@ Strictly limited to everyday essentials:
 | `←` / `→` | Previous / Next track |
 | `Hold ⏮ / ⏭` | Fast reverse / Fast forward |
 | `P` | Power ON / Standby |
+| `I` | Open input switcher menu |
 | `Esc` | Close flyout |
 
 ---

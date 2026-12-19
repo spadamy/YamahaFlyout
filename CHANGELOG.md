@@ -2,6 +2,17 @@
 
 All notable changes to **Yamaha Flyout** will be documented in this file.
 
+## [1.1.0] - 2026-12-19
+
+### Added
+- Interactive Windows 11 Fluent input-switcher button directly in the control card footer (in place of the static input label), allowing instant switching between HDMI inputs (PC, consoles, TV), Audio, Bluetooth, USB, and streaming sources on Yamaha MusicCast, Yamaha Legacy XML, and Denon/Marantz AVRs.
+- Automatic HDMI-CEC / custom device name detection (`getNameText` + AVR XML fallback) and `Input_Skip` filtering.
+- Scrollable frosted Acrylic popup menu with dynamic right-aligned device labels and keyboard shortcut `I` to open the input picker.
+
+### Fixed
+- Eliminated GDI+ `Bitmap.GetHicon()` double alpha premultiplication using clean straight-ARGB Win32 `CreateIconIndirect`, restoring crisp native Windows 11 taskbar brightness to the tray icon.
+- Added lightweight tray state sync (throttled on-hover refresh + 25s background check with working-set trimming) so the taskbar icon updates automatically when the receiver is turned on or off externally.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

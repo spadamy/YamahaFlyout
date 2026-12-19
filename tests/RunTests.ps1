@@ -73,6 +73,7 @@ $mGetInt = $tJson.GetMethod("GetInt", $publicStatic)
 $mGetDbl = $tJson.GetMethod("GetDouble", $publicStatic)
 $mGetBool = $tJson.GetMethod("GetBool", $publicStatic)
 $mGetObj = $tJson.GetMethod("GetObject", $publicStatic)
+$mGetArr = $tJson.GetMethod("GetArray", $publicStatic)
 $mEsc = $tJson.GetMethod("EscapeString", $publicStatic)
 
 $sampleJson = '{"response_code":0,"power":"on","volume":99,"mute":false,"actual_volume":{"mode":"db","value":-31.5,"unit":"dB"},"track":"Zażółć \"gęślą\" \u0142\u00f3d\u017a","arr":[1,2,3]}'
@@ -80,6 +81,8 @@ $parsed = $mParse.Invoke($null, @($sampleJson))
 Assert-Test "Parses nested JSON payload" ($null -ne $parsed)
 Assert-Test "Reads integer field (volume=99)" ($mGetInt.Invoke($null, @($parsed, "volume", -1)) -eq 99)
 Assert-Test "Reads boolean field (mute=false)" ($mGetBool.Invoke($null, @($parsed, "mute", $true)) -eq $false)
+$arrVal = $mGetArr.Invoke($null, @($parsed, "arr"))
+Assert-Test "Reads JSON array via GetArray (len=3)" ($null -ne $arrVal -and $arrVal.Count -eq 3)
 $actualObj = $mGetObj.Invoke($null, @($parsed, "actual_volume"))
 Assert-Test "Reads nested object negative double (-31.5)" ([Math]::Abs($mGetDbl.Invoke($null, @($actualObj, "value", 0.0)) - (-31.5)) -lt 0.001)
 $trackVal = $mGetStr.Invoke($null, @($parsed, "track", ""))
@@ -129,6 +132,29 @@ foreach ($bp in $badArtPaths) {
     if ($null -ne $tArt.Result) { $artBlockedOk = $false }
 }
 Assert-Test "AlbumArt anti-SSRF blocks cross-host, path traversal & external URLs" $artBlockedOk
+
+$mSanInput = $tClient.GetMethod("SanitizeInputId", $nonPublicStatic)
+$badInputs = @("", "../hdmi1", "hdmi1`r`nHost: evil", "hdmi1&power=standby", "hdmi1?x=1")
+$inputSanOk = $true
+foreach ($bi in $badInputs) {
+    if ($mSanInput.Invoke($null, @($bi, "musiccast")) -ne "") { $inputSanOk = $false }
+}
+if ($mSanInput.Invoke($null, @("hdmi2", "musiccast")) -ne "hdmi2") { $inputSanOk = $false }
+Assert-Test "SanitizeInputId blocks query/CRLF/path injection while allowing valid input IDs" $inputSanOk
+
+$tState = $asm.GetType("YamahaFlyout.AudioState")
+$mCanon = $tState.GetMethod("FormatCanonicalInputName", $publicStatic)
+$mMeaningful = $tState.GetMethod("IsMeaningfulCustomName", $publicStatic)
+$inputFmtOk = (
+    $mCanon.Invoke($null, @("hdmi2")) -eq "HDMI 2" -and
+    $mCanon.Invoke($null, @("HDMI_3")) -eq "HDMI 3" -and
+    $mCanon.Invoke($null, @("audio5")) -eq "Audio 5" -and
+    (-not $mMeaningful.Invoke($null, @("hdmi2", "HDMI 2", "."))) -and
+    (-not $mMeaningful.Invoke($null, @("audio1", "Audio 1", "AUDIO1"))) -and
+    ($mMeaningful.Invoke($null, @("hdmi3", "HDMI 3", "Player:2"))) -and
+    ($mMeaningful.Invoke($null, @("audio5", "Audio 5", "DENON")))
+)
+Assert-Test "Input name formatter filters placeholders ('.') and preserves custom/CEC device names" $inputFmtOk
 
 # ------------------------------------------------------------------
 # 4. Universal UPnP / HTTP Chunked / XML Protocol Parser Tests
@@ -187,6 +213,13 @@ else {
         $swFetch.Stop()
         $st = $stTask.Result
         Assert-Test "Live read-only FetchStateAsync works on $($d.DisplayName) [$($d.ProtocolLabel)]" ($st.Connected -eq $true) ("Power=$($st.IsPoweredOn) SupportsPower=$($st.SupportsPower) Vol=$($st.FormatVolumeDisplay()) ($($st.Volume)/$($st.MaxVolume)) in $($swFetch.ElapsedMilliseconds)ms")
+        if ($st.SupportsInputSwitch) {
+            $inpTask = $tClient.GetMethod("FetchInputsAsync").Invoke($cliLive, @($true))
+            $inpTask.Wait(4500) | Out-Null
+            $inps = $inpTask.Result
+            $inpPreview = ($inps | Select-Object -First 6 | ForEach-Object { $_.DisplayLabel }) -join ", "
+            Assert-Test "Live read-only FetchInputsAsync discovers inputs on $($d.DisplayName)" ($null -ne $inps -and $inps.Count -ge 2) ("$($inps.Count) inputs: $inpPreview...")
+        }
     }
 }
 
@@ -254,6 +287,20 @@ foreach ($sz in @(16, 20, 24, 32)) {
     }
 }
 Assert-Test "4x supersampled speaker tray icon renders crisp & transparent at 16/20/24/32px (Dark+Light)" $iconsOk
+
+# Verify straight-ARGB icon creation has zero GetHicon() alpha double-premultiplication
+$standbyIco = $mCreateIcon.Invoke($null, @(16, $false, $false, $false, $true))
+$standbyBmp = $standbyIco.ToBitmap()
+$maxStandbyR = 0
+for ($py = 0; $py -lt $standbyBmp.Height; $py++) {
+    for ($px = 0; $px -lt $standbyBmp.Width; $px++) {
+        $pxCol = $standbyBmp.GetPixel($px, $py)
+        if ($pxCol.A -gt 100 -and $pxCol.R -gt $maxStandbyR) { $maxStandbyR = $pxCol.R }
+    }
+}
+$standbyBmp.Dispose()
+$standbyIco.Dispose()
+Assert-Test "Standby tray icon preserves straight-ARGB white RGB without double-premultiplication" ($maxStandbyR -ge 250) ("maxR=$maxStandbyR")
 
 $icoFile = Join-Path $root 'assets\icon.ico'
 $icoBytes = [System.IO.File]::ReadAllBytes($icoFile)

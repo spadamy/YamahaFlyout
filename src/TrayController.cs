@@ -24,6 +24,7 @@ namespace YamahaFlyout
         private FluentContextMenu _contextMenu;
         private Timer _promoteTimer;
         private Timer _menuTrimTimer;
+        private Timer _bgSyncTimer;
         private int _promoteAttempts;
 
         private Icon _currentIcon;
@@ -31,6 +32,8 @@ namespace YamahaFlyout
         private List<AudioDevice> _discoveredDevices = new List<AudioDevice>();
         private bool _lastLightTaskbar;
         private bool _isDiscovering;
+        private bool _bgSyncInFlight;
+        private DateTime _lastHoverRefreshUtc = DateTime.MinValue;
         private bool _disposed;
 
         private readonly string _exePath;
@@ -60,6 +63,17 @@ namespace YamahaFlyout
                 Visible = true
             };
             _notifyIcon.MouseUp += OnTrayMouseUp;
+            _notifyIcon.MouseMove += OnTrayMouseMove;
+
+            _bgSyncTimer = new Timer { Interval = 25000 };
+            _bgSyncTimer.Tick += (s, e) =>
+            {
+                if (_disposed || _isDiscovering || _bgSyncInFlight) return;
+                if (_flyout != null && _flyout.IsVisible) return;
+                if (_contextMenu != null && _contextMenu.Visible) return;
+                if (string.IsNullOrEmpty(_client.IpAddress)) return;
+                var ignored = BackgroundRefreshTrayStateAsync();
+            };
 
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
@@ -83,7 +97,8 @@ namespace YamahaFlyout
                     _config,
                     () => { var ignored = DiscoverDevicesAsync(true, false); },
                     OnStateUpdated,
-                    OpenMenuAtPoint);
+                    OpenMenuAtPoint,
+                    OpenInputMenuAtPoint);
                 _flyout.ApplyExternalState(_lastState);
                 _flyout.SetDiscovering(_isDiscovering);
             }
@@ -247,6 +262,133 @@ namespace YamahaFlyout
             EnsureContextMenu().ShowAt(screenPoint, BuildMenuItems());
         }
 
+        private async void OpenInputMenuAtPoint(Point screenPoint)
+        {
+            if (_disposed || !_lastState.Connected || !_lastState.IsPoweredOn || !_lastState.SupportsInputSwitch) return;
+            if (_menuTrimTimer != null) _menuTrimTimer.Stop();
+            if (_flyout != null) _flyout.SetMenuOpen(true);
+
+            List<AudioInputOption> inputs = _client.GetCachedInputs();
+            if (inputs.Count == 0)
+            {
+                inputs = await _client.FetchInputsAsync(true);
+                if (_disposed || _flyout == null || !_flyout.IsVisible)
+                {
+                    if (_flyout != null) _flyout.SetMenuOpen(false);
+                    return;
+                }
+            }
+            else
+            {
+                // Silently refresh cache if stale (> 90s) in background for next open
+                var ignored = _client.FetchInputsAsync(false);
+            }
+
+            if (inputs.Count == 0)
+            {
+                if (_flyout != null) _flyout.SetMenuOpen(false);
+                return;
+            }
+
+            int activeIndex;
+            List<FluentMenuItem> items = BuildInputMenuItems(inputs, out activeIndex);
+            EnsureContextMenu().ShowAt(screenPoint, items, 286, activeIndex);
+        }
+
+        private List<FluentMenuItem> BuildInputMenuItems(List<AudioInputOption> inputs, out int activeItemIndex)
+        {
+            var items = new List<FluentMenuItem>();
+            activeItemIndex = -1;
+
+            string currentId = (_lastState.ActiveInput ?? "").Trim();
+            bool hasPhysical = false;
+            bool separatorAdded = false;
+
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                AudioInputOption opt = inputs[i];
+                if (!opt.IsStreaming) hasPhysical = true;
+                if (opt.IsStreaming && hasPhysical && !separatorAdded)
+                {
+                    items.Add(FluentMenuItem.Separator());
+                    separatorAdded = true;
+                }
+
+                bool isCurrent = string.Equals(opt.Id, currentId, StringComparison.OrdinalIgnoreCase);
+                if (isCurrent) activeItemIndex = items.Count;
+
+                AudioInputOption captured = opt;
+                items.Add(new FluentMenuItem
+                {
+                    Text = opt.DefaultLabel,
+                    ShortcutText = opt.CustomName ?? "",
+                    Glyph = isCurrent ? "\uE73E" : GetInputCategoryGlyph(opt),
+                    IsAccentIcon = isCurrent,
+                    OnClick = () =>
+                    {
+                        if (_flyout != null)
+                        {
+                            _flyout.BringToForegroundAfterMenu();
+                            var ignored = _flyout.SelectInputAsync(captured);
+                        }
+                    }
+                });
+            }
+
+            return items;
+        }
+
+        private static string GetInputCategoryGlyph(AudioInputOption opt)
+        {
+            string id = (opt.Id ?? "").Trim().ToLowerInvariant();
+            if (id.StartsWith("hdmi", StringComparison.Ordinal) || id == "tv" || id == "earc" || id == "arc" ||
+                id == "bd" || id == "dvd" || id == "game" || id.StartsWith("game", StringComparison.Ordinal) ||
+                id == "mplay" || id == "sat/cbl" || id == "cbl/sat")
+            {
+                return "\uE7F4"; // TVMonitor
+            }
+            if (id == "bluetooth" || id == "bt") return "\uE702"; // Bluetooth
+            if (id == "usb") return "\uE88E"; // USB
+            if (opt.IsStreaming) return "\uE774"; // Globe / Network streaming
+            return "\uE7F5"; // Speakers / Audio input
+        }
+
+        private void OnTrayMouseMove(object sender, MouseEventArgs e)
+        {
+            if (_disposed || _isDiscovering || _bgSyncInFlight) return;
+            if (_flyout != null && _flyout.IsVisible) return;
+            if (string.IsNullOrEmpty(_client.IpAddress)) return;
+            if ((DateTime.UtcNow - _lastHoverRefreshUtc).TotalSeconds < 4.0) return;
+
+            _lastHoverRefreshUtc = DateTime.UtcNow;
+            var ignored = BackgroundRefreshTrayStateAsync();
+        }
+
+        private async Task BackgroundRefreshTrayStateAsync()
+        {
+            if (_bgSyncInFlight || _disposed || _isDiscovering) return;
+            _bgSyncInFlight = true;
+            try
+            {
+                AudioState st = await _client.FetchStateAsync(false);
+                if (_disposed) return;
+                OnStateUpdated(st);
+                if (_flyout != null && _flyout.IsVisible)
+                {
+                    _flyout.ApplyExternalState(st);
+                }
+                else if ((_contextMenu == null || !_contextMenu.Visible) && Environment.WorkingSet > 6L * 1024L * 1024L)
+                {
+                    ScheduleIdleTrim();
+                }
+            }
+            catch { }
+            finally
+            {
+                _bgSyncInFlight = false;
+            }
+        }
+
         private async Task StartupConnectAsync(bool showOnStart, bool showMenuOnStart)
         {
             if (showOnStart)
@@ -261,6 +403,7 @@ namespace YamahaFlyout
                 {
                     OnStateUpdated(st);
                     if (_flyout != null) _flyout.ApplyExternalState(st);
+                    if (!_disposed && _bgSyncTimer != null) _bgSyncTimer.Start();
                     if (showMenuOnStart)
                     {
                         Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -273,6 +416,7 @@ namespace YamahaFlyout
             }
 
             await DiscoverDevicesAsync(false, false);
+            if (!_disposed && _bgSyncTimer != null) _bgSyncTimer.Start();
             if (showMenuOnStart)
             {
                 Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -666,6 +810,7 @@ namespace YamahaFlyout
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (_promoteTimer != null) { _promoteTimer.Stop(); _promoteTimer.Dispose(); _promoteTimer = null; }
             if (_menuTrimTimer != null) { _menuTrimTimer.Stop(); _menuTrimTimer.Dispose(); _menuTrimTimer = null; }
+            if (_bgSyncTimer != null) { _bgSyncTimer.Stop(); _bgSyncTimer.Dispose(); _bgSyncTimer = null; }
             if (_contextMenu != null) { _contextMenu.Dispose(); _contextMenu = null; }
             if (_flyout != null) { _flyout.Dispose(); _flyout = null; }
             _notifyIcon.Visible = false;

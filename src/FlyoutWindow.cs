@@ -321,6 +321,7 @@ namespace YamahaFlyout
         private readonly Action _requestDiscovery;
         private readonly Action<AudioState> _onStateUpdated;
         private readonly Action<Point> _openSettingsMenu;
+        private readonly Action<Point> _openInputMenu;
         private readonly WindowsMediaBridge _winMedia;
 
         private readonly ControlCardForm _controlCard;
@@ -369,13 +370,15 @@ namespace YamahaFlyout
             AppConfig config,
             Action requestDiscovery,
             Action<AudioState> onStateUpdated,
-            Action<Point> openSettingsMenu)
+            Action<Point> openSettingsMenu,
+            Action<Point> openInputMenu)
         {
             _client = client;
             _config = config;
             _requestDiscovery = requestDiscovery;
             _onStateUpdated = onStateUpdated;
             _openSettingsMenu = openSettingsMenu;
+            _openInputMenu = openInputMenu;
             _winMedia = new WindowsMediaBridge();
             _state = new AudioState();
             _winSnap = new WindowsMediaSnapshot();
@@ -482,6 +485,27 @@ namespace YamahaFlyout
 
             _openPollTimer.Start();
             var ignored = RefreshStateAsync();
+            var prefetch = PrefetchInputsAsync();
+        }
+
+        private async Task PrefetchInputsAsync()
+        {
+            if (_disposed) return;
+            try
+            {
+                await _client.FetchInputsAsync(false);
+                if (_disposed || !IsVisible) return;
+                if (_state != null && _state.Connected && string.IsNullOrEmpty(_state.ActiveInputCustomName))
+                {
+                    string custom = _client.LookupCustomInputName(_state.ActiveInput);
+                    if (!string.IsNullOrEmpty(custom))
+                    {
+                        _state.ActiveInputCustomName = custom;
+                        RedrawBoth();
+                    }
+                }
+            }
+            catch { }
         }
 
         public void HideFlyout()
@@ -765,6 +789,37 @@ namespace YamahaFlyout
             if (_openSettingsMenu != null) _openSettingsMenu(screenPt);
         }
 
+        internal void OpenInputMenuAt(Point screenPt)
+        {
+            if (_openInputMenu != null) _openInputMenu(screenPt);
+        }
+
+        internal void BringToForegroundAfterMenu()
+        {
+            if (_disposed || !_controlCard.Visible) return;
+            try
+            {
+                NativeMethods.SetForegroundWindow(_controlCard.Handle);
+                _controlCard.Activate();
+                _controlCard.Focus();
+            }
+            catch { }
+        }
+
+        internal async Task SelectInputAsync(AudioInputOption opt)
+        {
+            if (opt == null || string.IsNullOrEmpty(opt.Id) || !_state.Connected || !_state.IsPoweredOn) return;
+            _stateGeneration++;
+            _state.ActiveInput = opt.Id;
+            _state.ActiveInputCustomName = opt.CustomName ?? "";
+            RedrawBoth();
+            if (_onStateUpdated != null) _onStateUpdated(_state);
+
+            await _client.SetInputAsync(opt.Id);
+            await Task.Delay(350);
+            await RefreshStateAsync();
+        }
+
         internal async Task TogglePowerAsync()
         {
             if (!_state.Connected || !_state.SupportsPower) return;
@@ -956,6 +1011,12 @@ namespace YamahaFlyout
             if (e.KeyCode == Keys.Escape) { e.Handled = true; HideFlyout(); return; }
             if (e.KeyCode == Keys.P) { e.Handled = true; await TogglePowerAsync(); return; }
             if (e.KeyCode == Keys.M) { e.Handled = true; await ToggleMuteAsync(); return; }
+            if (e.KeyCode == Keys.I && _state.Connected && _state.IsPoweredOn && _state.SupportsInputSwitch)
+            {
+                e.Handled = true;
+                OpenInputMenuAt(_controlCard.GetInputButtonAnchorScreen());
+                return;
+            }
             if (e.KeyCode == Keys.Space) { e.Handled = true; await TogglePlayPauseAsync(); return; }
             if (e.KeyCode == Keys.Left) { e.Handled = true; await SendPlaybackCommandAsync("previous", true); return; }
             if (e.KeyCode == Keys.Right) { e.Handled = true; await SendPlaybackCommandAsync("next", true); return; }
@@ -1471,14 +1532,19 @@ namespace YamahaFlyout
         private IntPtr _hfIconTile;
         private IntPtr _hfIconVol;
         private IntPtr _hfIconGear;
+        private IntPtr _hfIconChevron;
 
         private RectangleF _rcPowerTile;
         private RectangleF _rcMuteTile;
         private RectangleF _rcVolMuteBtn;
         private RectangleF _rcSliderHit;
         private RectangleF _rcGearBtn;
+        private RectangleF _rcInputBtn;
+        private RectangleF _rcFooterDeviceName;
+        private RectangleF _rcFooterDot;
+        private string _cachedInputBtnLabel = "";
 
-        private int _hoverId; // 0=none, 1=power, 2=muteTile, 3=volMute, 4=slider, 5=gear
+        private int _hoverId; // 0=none, 1=power, 2=muteTile, 3=volMute, 4=slider, 5=gear, 6=inputBtn
         private int _pressedId;
         private bool _isSliderDragging;
 
@@ -1519,6 +1585,7 @@ namespace YamahaFlyout
             _hfIconTile = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(18), NativeMethods.FW_NORMAL);
             _hfIconVol = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(16), NativeMethods.FW_NORMAL);
             _hfIconGear = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(15), NativeMethods.FW_NORMAL);
+            _hfIconChevron = NativeMethods.CreateCrispFont(WindowsTheme.IconFontName, S(10), NativeMethods.FW_NORMAL);
         }
 
         private void DisposeFonts()
@@ -1529,6 +1596,7 @@ namespace YamahaFlyout
             DeleteFontSafe(ref _hfIconTile);
             DeleteFontSafe(ref _hfIconVol);
             DeleteFontSafe(ref _hfIconGear);
+            DeleteFontSafe(ref _hfIconChevron);
         }
 
         public void ApplyTheme(WindowsTheme theme)
@@ -1555,6 +1623,68 @@ namespace YamahaFlyout
             _rcVolMuteBtn = new RectangleF(Sf(12), volRowY, Sf(36), Sf(34));
             _rcSliderHit = new RectangleF(Sf(54), volRowY, w - Sf(54) - Sf(86), Sf(34));
             _rcGearBtn = new RectangleF(w - Sf(42), Sf(176), Sf(34), Sf(30));
+
+            UpdateFooterInputLayout(st, w, h);
+        }
+
+        private void UpdateFooterInputLayout(AudioState st, int w, int h)
+        {
+            int footerY = S(170);
+            bool connected = st != null && st.Connected;
+            bool powerOn = connected && st.IsPoweredOn;
+            string shortInp = st != null ? st.FormatInputName() : "";
+            bool showInputBtn = powerOn && st.SupportsInputSwitch &&
+                !string.IsNullOrEmpty(shortInp) && shortInp != "UPnP Audio";
+
+            if (!showInputBtn)
+            {
+                _rcInputBtn = RectangleF.Empty;
+                _rcFooterDeviceName = RectangleF.Empty;
+                _rcFooterDot = RectangleF.Empty;
+                _cachedInputBtnLabel = "";
+                return;
+            }
+
+            string fullName = string.IsNullOrEmpty(st.DisplayName) ? "Audio sieciowe" : st.DisplayName;
+            int rawNameW = NativeMethods.MeasureTextWidth(_hfFooter, fullName);
+            float nameW = Math.Min(Sf(124), Math.Max(Sf(24), rawNameW + Sf(2)));
+            _rcFooterDeviceName = new RectangleF(Sf(38), footerY, nameW, h - footerY);
+            _rcFooterDot = new RectangleF(_rcFooterDeviceName.Right, footerY, Sf(14), h - footerY);
+
+            float btnLeft = _rcFooterDot.Right + Sf(2);
+            float maxBtnRight = _rcGearBtn.Left - Sf(8);
+            float maxBtnW = Math.Max(Sf(64), maxBtnRight - btnLeft);
+
+            string fullInp = st.FormatInputDisplay(true);
+            float chromeW = Sf(30); // left pad + gap + chevron + right pad
+            int fullInpW = NativeMethods.MeasureTextWidth(_hfFooter, fullInp);
+            string chosen = fullInp;
+            int chosenW = fullInpW;
+
+            if (fullInp != shortInp && (fullInpW + chromeW) > maxBtnW)
+            {
+                // Still show custom name with ellipsis if enough room, else fall back to canonical port name
+                if (maxBtnW < Sf(116))
+                {
+                    chosen = shortInp;
+                    chosenW = NativeMethods.MeasureTextWidth(_hfFooter, shortInp);
+                }
+            }
+
+            _cachedInputBtnLabel = chosen;
+            float btnW = Math.Min(maxBtnW, Math.Max(Sf(58), chosenW + chromeW));
+            float btnH = Sf(26);
+            float btnY = footerY + (h - footerY - btnH) / 2f;
+            _rcInputBtn = new RectangleF(btnLeft, btnY, btnW, btnH);
+        }
+
+        internal Point GetInputButtonAnchorScreen()
+        {
+            if (!_rcInputBtn.IsEmpty)
+            {
+                return PointToScreen(new Point((int)_rcInputBtn.Left, (int)_rcInputBtn.Top));
+            }
+            return PointToScreen(new Point(S(96), S(178)));
         }
 
         protected override void OnDpiScaleChanged()
@@ -1608,6 +1738,13 @@ namespace YamahaFlyout
             }
 
             YamahaLogo.DrawFrontSpeaker(g, Sf(24), footerY + (h - footerY) / 2f, Sf(15), Theme.TextSecondary);
+
+            UpdateFooterInputLayout(st, w, h);
+            if (!_rcInputBtn.IsEmpty)
+            {
+                Color inpFill = _pressedId == 6 ? Theme.ControlPressed : (_hoverId == 6 ? Theme.ControlHover : Theme.ControlFill);
+                FillAndStrokeRounded(g, _rcInputBtn, Sf(5), inpFill, Theme.ControlBorder, 1f);
+            }
 
             if (_pressedId == 5 || _hoverId == 5)
             {
@@ -1674,23 +1811,49 @@ namespace YamahaFlyout
                 (!powerOn || muted) ? Theme.TextMuted : Theme.TextPrimary,
                 new NativeMethods.RECT(w - S(84), S(116), w - S(16), S(150)), rightText);
 
-            // Footer text + Gear icon
+            // Footer text + Input Switcher Button + Gear icon
             int footerY = S(170);
             string fullName = string.IsNullOrEmpty(st.DisplayName) ? "Audio sieciowe" : st.DisplayName;
-            string inp = st.FormatInputName();
-            string footerText;
-            if (_ctrl.IsDiscovering && !connected) footerText = "Szukanie urządzeń audio...";
-            else if (!connected) footerText = "Brak połączenia";
-            else if (powerOn)
+            if (!_rcInputBtn.IsEmpty)
             {
-                footerText = (string.IsNullOrEmpty(inp) || inp == "UPnP Audio")
-                    ? fullName
-                    : (fullName + " • " + inp);
-            }
-            else footerText = fullName + " • Czuwanie";
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, fullName, Theme.TextSecondary,
+                    ToRect(_rcFooterDeviceName), leftText);
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, "•", Theme.TextMuted,
+                    ToRect(_rcFooterDot), centerGlyph);
 
-            NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, footerText, Theme.TextSecondary,
-                new NativeMethods.RECT(S(38), footerY, w - S(46), h), leftText);
+                var labelRect = new NativeMethods.RECT(
+                    (int)Math.Round(_rcInputBtn.Left + Sf(8)),
+                    (int)Math.Round(_rcInputBtn.Top),
+                    Math.Max((int)Math.Round(_rcInputBtn.Left + Sf(16)), (int)Math.Round(_rcInputBtn.Right - Sf(20))),
+                    (int)Math.Round(_rcInputBtn.Bottom));
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, _cachedInputBtnLabel, Theme.TextPrimary,
+                    labelRect, leftText);
+
+                var chevRect = new NativeMethods.RECT(
+                    (int)Math.Round(_rcInputBtn.Right - Sf(19)),
+                    (int)Math.Round(_rcInputBtn.Top + Sf(1)),
+                    (int)Math.Round(_rcInputBtn.Right - Sf(5)),
+                    (int)Math.Round(_rcInputBtn.Bottom));
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfIconChevron, "\uE70D", Theme.TextSecondary,
+                    chevRect, centerGlyph);
+            }
+            else
+            {
+                string inp = st.FormatInputName();
+                string footerText;
+                if (_ctrl.IsDiscovering && !connected) footerText = "Szukanie urządzeń audio...";
+                else if (!connected) footerText = "Brak połączenia";
+                else if (powerOn)
+                {
+                    footerText = (string.IsNullOrEmpty(inp) || inp == "UPnP Audio")
+                        ? fullName
+                        : (fullName + " • " + inp);
+                }
+                else footerText = fullName + " • Czuwanie";
+
+                NativeMethods.DrawGlassText(hTheme, memDc, _hfFooter, footerText, Theme.TextSecondary,
+                    new NativeMethods.RECT(S(38), footerY, w - S(46), h), leftText);
+            }
             NativeMethods.DrawGlassText(hTheme, memDc, _hfIconGear, "\uE713", Theme.TextPrimary, ToRect(_rcGearBtn), centerGlyph);
         }
 
@@ -1796,6 +1959,7 @@ namespace YamahaFlyout
             if (_rcVolMuteBtn.Contains(pt)) return 3;
             if (_rcSliderHit.Contains(pt)) return 4;
             if (_rcGearBtn.Contains(pt)) return 5;
+            if (!_rcInputBtn.IsEmpty && _rcInputBtn.Contains(pt)) return 6;
             return 0;
         }
 
@@ -1821,7 +1985,7 @@ namespace YamahaFlyout
                 _hoverId = next;
                 bool powerOn = _ctrl.CurrentState.Connected && _ctrl.CurrentState.IsPoweredOn;
                 bool powerCanClick = _ctrl.CurrentState.Connected && _ctrl.CurrentState.SupportsPower;
-                bool clickable = (next == 5) || (next == 1 && powerCanClick) || (powerOn && next >= 2 && next <= 4);
+                bool clickable = (next == 5) || (next == 6 && !_rcInputBtn.IsEmpty) || (next == 1 && powerCanClick) || (powerOn && next >= 2 && next <= 4);
                 Cursor = clickable ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
@@ -1870,6 +2034,10 @@ namespace YamahaFlyout
             {
                 Point screenPt = PointToScreen(new Point((int)_rcGearBtn.Right, (int)_rcGearBtn.Top));
                 _ctrl.OpenSettingsAt(screenPt);
+            }
+            else if (hit == 6 && !_rcInputBtn.IsEmpty)
+            {
+                _ctrl.OpenInputMenuAt(GetInputButtonAnchorScreen());
             }
         }
 

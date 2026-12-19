@@ -137,6 +137,23 @@ namespace YamahaFlyout
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct SIZE
+        {
+            public int cx;
+            public int cy;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ICONINFO
+        {
+            public bool fIcon;
+            public int xHotspot;
+            public int yHotspot;
+            public IntPtr hbmMask;
+            public IntPtr hbmColor;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct PAINTSTRUCT
         {
             public IntPtr hdc;
@@ -188,6 +205,125 @@ namespace YamahaFlyout
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DestroyIcon(IntPtr hIcon);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr CreateIconIndirect(ref ICONINFO piconinfo);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateBitmap(int nWidth, int nHeight, uint cPlanes, uint cBitsPerPel, IntPtr lpvBits);
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetTextExtentPoint32W(IntPtr hdc, string lpString, int c, out SIZE lpSize);
+
+        /// <summary>
+        /// Converts a 32bpp straight-ARGB Bitmap to a Win32 Icon without GDI+ GetHicon()
+        /// premultiplying RGB (which causes Windows 11 Taskbar to double-premultiply alpha and dim icons).
+        /// </summary>
+        public static System.Drawing.Icon CreateIconFromBitmap(System.Drawing.Bitmap bmp)
+        {
+            int w = bmp.Width;
+            int h = bmp.Height;
+            var bmi = new BITMAPINFO();
+            bmi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+            bmi.bmiHeader.biWidth = w;
+            bmi.bmiHeader.biHeight = -h; // top-down DIB
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = 0; // BI_RGB
+
+            IntPtr bits;
+            IntPtr hColor = CreateDIBSection(IntPtr.Zero, ref bmi, DIB_RGB_COLORS, out bits, IntPtr.Zero, 0);
+            if (hColor == IntPtr.Zero || bits == IntPtr.Zero)
+            {
+                IntPtr fallback = bmp.GetHicon();
+                try
+                {
+                    using (var temp = System.Drawing.Icon.FromHandle(fallback))
+                    {
+                        return (System.Drawing.Icon)temp.Clone();
+                    }
+                }
+                finally
+                {
+                    DestroyIcon(fallback);
+                }
+            }
+
+            IntPtr hMask = IntPtr.Zero;
+            IntPtr hIcon = IntPtr.Zero;
+            try
+            {
+                var rect = new System.Drawing.Rectangle(0, 0, w, h);
+                var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    int rowBytes = w * 4;
+                    byte[] buf = new byte[rowBytes * h];
+                    if (data.Stride == rowBytes)
+                    {
+                        Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+                    }
+                    else
+                    {
+                        for (int y = 0; y < h; y++)
+                        {
+                            Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buf, y * rowBytes, rowBytes);
+                        }
+                    }
+                    Marshal.Copy(buf, 0, bits, buf.Length);
+                }
+                finally
+                {
+                    bmp.UnlockBits(data);
+                }
+
+                hMask = CreateBitmap(w, h, 1, 1, IntPtr.Zero);
+                var ii = new ICONINFO
+                {
+                    fIcon = true,
+                    xHotspot = 0,
+                    yHotspot = 0,
+                    hbmColor = hColor,
+                    hbmMask = hMask
+                };
+                hIcon = CreateIconIndirect(ref ii);
+                if (hIcon == IntPtr.Zero) return null;
+
+                using (var temp = System.Drawing.Icon.FromHandle(hIcon))
+                {
+                    return (System.Drawing.Icon)temp.Clone();
+                }
+            }
+            finally
+            {
+                if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+                if (hMask != IntPtr.Zero) DeleteObject(hMask);
+                DeleteObject(hColor);
+            }
+        }
+
+        public static int MeasureTextWidth(IntPtr hFont, string text)
+        {
+            if (hFont == IntPtr.Zero || string.IsNullOrEmpty(text)) return 0;
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero) return 0;
+            IntPtr oldFont = SelectObject(hdc, hFont);
+            try
+            {
+                SIZE sz;
+                if (GetTextExtentPoint32W(hdc, text, text.Length, out sz))
+                {
+                    return sz.cx;
+                }
+                return 0;
+            }
+            finally
+            {
+                if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
+                ReleaseDC(IntPtr.Zero, hdc);
+            }
+        }
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -217,6 +353,16 @@ namespace YamahaFlyout
 
         [DllImport("gdi32.dll")]
         public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+        [DllImport("gdi32.dll")]
+        public static extern int SaveDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool RestoreDC(IntPtr hdc, int nSavedDC);
+
+        [DllImport("gdi32.dll")]
+        public static extern int IntersectClipRect(IntPtr hdc, int left, int top, int right, int bottom);
 
         [DllImport("gdi32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

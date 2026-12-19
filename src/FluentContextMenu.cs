@@ -45,6 +45,10 @@ namespace YamahaFlyout
 
         private int _hoverIndex = -1;
         private int _pressedIndex = -1;
+        private int _scrollY;
+        private int _maxScrollY;
+        private int _contentHeight;
+        private int _menuWidthLogical = 304;
 
         public event Action MenuClosed;
 
@@ -55,6 +59,7 @@ namespace YamahaFlyout
 
             Deactivate += (s, e) => CloseMenu();
             KeyDown += OnMenuKeyDown;
+            MouseWheel += OnMenuMouseWheel;
             MouseMove += OnMenuMouseMove;
             MouseLeave += (s, e) =>
             {
@@ -87,17 +92,24 @@ namespace YamahaFlyout
 
         public void ShowAt(Point anchorScreen, IList<FluentMenuItem> items)
         {
+            ShowAt(anchorScreen, items, 304, -1);
+        }
+
+        public void ShowAt(Point anchorScreen, IList<FluentMenuItem> items, int logicalWidth, int ensureVisibleIndex)
+        {
             Theme = WindowsTheme.ReadCurrent();
             UpdateDpiScale();
 
+            _menuWidthLogical = Math.Max(220, logicalWidth);
             _items.Clear();
             _itemRects.Clear();
             for (int i = 0; i < items.Count; i++) _items.Add(items[i]);
 
             _hoverIndex = -1;
             _pressedIndex = -1;
+            _scrollY = 0;
 
-            int menuW = S(304);
+            int menuW = S(_menuWidthLogical);
             float y = Sf(6);
             float rowH = Sf(34);
             float sepH = Sf(9);
@@ -117,14 +129,28 @@ namespace YamahaFlyout
                 }
             }
 
-            int menuH = (int)Math.Ceiling(y + Sf(6));
-            Size = new Size(menuW, menuH);
-
-            // Position cleanly above/near anchor while clamping within current monitor bounds
             Screen scr = Screen.FromPoint(anchorScreen);
             Rectangle bounds = scr.WorkingArea;
             int margin = S(8);
 
+            _contentHeight = (int)Math.Ceiling(y + Sf(6));
+            int maxMenuH = Math.Min(S(420), Math.Max(S(160), bounds.Height - margin * 2 - S(16)));
+            int menuH = Math.Min(_contentHeight, maxMenuH);
+            _maxScrollY = Math.Max(0, _contentHeight - menuH);
+
+            if (_maxScrollY > 0 && ensureVisibleIndex >= 0 && ensureVisibleIndex < _itemRects.Count)
+            {
+                RectangleF activeRc = _itemRects[ensureVisibleIndex];
+                if (activeRc.Bottom > menuH - Sf(8))
+                {
+                    int target = (int)Math.Round(activeRc.Top - menuH / 2f + activeRc.Height / 2f);
+                    _scrollY = Math.Max(0, Math.Min(_maxScrollY, target));
+                }
+            }
+
+            Size = new Size(menuW, menuH);
+
+            // Position cleanly above/near anchor while clamping within current monitor bounds
             int x = anchorScreen.X;
             int top = anchorScreen.Y - menuH - S(6);
 
@@ -164,10 +190,18 @@ namespace YamahaFlyout
 
         protected override void OnRenderCard(Graphics g, int w, int h)
         {
+            float clipPad = Sf(4);
+            System.Drawing.Drawing2D.GraphicsState gs = g.Save();
+            g.SetClip(new RectangleF(0, clipPad, w, Math.Max(1f, h - clipPad * 2f)));
+
+            int scrollReserve = _maxScrollY > 0 ? S(6) : 0;
+
             for (int i = 0; i < _items.Count; i++)
             {
                 FluentMenuItem item = _items[i];
-                RectangleF rc = _itemRects[i];
+                RectangleF rawRc = _itemRects[i];
+                RectangleF rc = new RectangleF(rawRc.X, rawRc.Y - _scrollY, rawRc.Width - (item.IsSeparator ? 0 : scrollReserve), rawRc.Height);
+                if (rc.Bottom < clipPad || rc.Top > h - clipPad) continue;
 
                 if (item.IsSeparator)
                 {
@@ -191,51 +225,118 @@ namespace YamahaFlyout
                     YamahaLogo.DrawFrontSpeaker(g, rc.X + Sf(20), rc.Y + rc.Height / 2f, Sf(16f), iconColor);
                 }
             }
+
+            g.Restore(gs);
+
+            // Subtle Windows 11 scrollbar indicator when items exceed max height
+            if (_maxScrollY > 0 && _contentHeight > h)
+            {
+                float trackTop = Sf(8);
+                float trackH = Math.Max(Sf(24), h - Sf(16));
+                float thumbH = Math.Max(Sf(26), trackH * ((float)h / _contentHeight));
+                float ratio = (float)_scrollY / _maxScrollY;
+                float thumbY = trackTop + (trackH - thumbH) * ratio;
+                float thumbW = Sf(3);
+                FillRounded(g, new RectangleF(w - Sf(5.5f), thumbY, thumbW, thumbH), thumbW / 2f, Theme.SliderTrack);
+            }
         }
 
         protected override void OnRenderGlassText(IntPtr hTheme, IntPtr memDc, int w, int h)
         {
             const uint centerGlyph = NativeMethods.DT_CENTER | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOCLIP | NativeMethods.DT_NOPREFIX;
             const uint leftText = NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
-            const uint rightText = NativeMethods.DT_RIGHT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX;
+            const uint rightText = NativeMethods.DT_RIGHT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_END_ELLIPSIS | NativeMethods.DT_NOPREFIX;
 
-            for (int i = 0; i < _items.Count; i++)
+            int clipPad = S(4);
+            int savedDc = NativeMethods.SaveDC(memDc);
+            NativeMethods.IntersectClipRect(memDc, 0, clipPad, w, Math.Max(clipPad + 1, h - clipPad));
+
+            int scrollReserve = _maxScrollY > 0 ? S(6) : 0;
+
+            try
             {
-                FluentMenuItem item = _items[i];
-                if (item.IsSeparator) continue;
-                RectangleF rc = _itemRects[i];
-
-                Color iconColor = !item.IsEnabled ? Theme.TextMuted : (item.IsAccentIcon ? Theme.Accent : Theme.TextPrimary);
-                if (!item.UseAppLogo && !string.IsNullOrEmpty(item.Glyph))
+                for (int i = 0; i < _items.Count; i++)
                 {
-                    var iconRect = new NativeMethods.RECT((int)(rc.X + Sf(8)), (int)rc.Y, (int)(rc.X + Sf(32)), (int)rc.Bottom);
-                    NativeMethods.DrawGlassText(hTheme, memDc, _hfIcon, item.Glyph, iconColor, iconRect, centerGlyph);
-                }
+                    FluentMenuItem item = _items[i];
+                    if (item.IsSeparator) continue;
+                    RectangleF rawRc = _itemRects[i];
+                    RectangleF rc = new RectangleF(rawRc.X, rawRc.Y - _scrollY, rawRc.Width - scrollReserve, rawRc.Height);
+                    if (rc.Bottom < clipPad || rc.Top > h - clipPad) continue;
 
-                Color textColor = item.IsEnabled ? Theme.TextPrimary : Theme.TextMuted;
-                int textX = (int)(rc.X + Sf(41));
-                int scLen = string.IsNullOrEmpty(item.ShortcutText) ? 0 : item.ShortcutText.Length;
-                int rightReserve = scLen == 0 ? S(12) : (scLen <= 2 ? S(36) : S(86));
-                var textRect = new NativeMethods.RECT(textX, (int)rc.Y, Math.Max(textX + 10, (int)rc.Right - rightReserve), (int)rc.Bottom);
-                NativeMethods.DrawGlassText(hTheme, memDc, _hfText, item.Text, textColor, textRect, leftText);
+                    Color iconColor = !item.IsEnabled ? Theme.TextMuted : (item.IsAccentIcon ? Theme.Accent : Theme.TextPrimary);
+                    if (!item.UseAppLogo && !string.IsNullOrEmpty(item.Glyph))
+                    {
+                        var iconRect = new NativeMethods.RECT((int)(rc.X + Sf(8)), (int)rc.Y, (int)(rc.X + Sf(32)), (int)rc.Bottom);
+                        NativeMethods.DrawGlassText(hTheme, memDc, _hfIcon, item.Glyph, iconColor, iconRect, centerGlyph);
+                    }
 
-                if (scLen > 0)
-                {
-                    int scLeft = (int)(rc.Right - (scLen <= 2 ? Sf(38) : Sf(86)));
-                    var scRect = new NativeMethods.RECT(scLeft, (int)rc.Y, (int)(rc.Right - Sf(12)), (int)rc.Bottom);
-                    NativeMethods.DrawGlassText(hTheme, memDc, _hfShortcut, item.ShortcutText, Theme.TextMuted, scRect, rightText);
+                    Color textColor = item.IsEnabled ? Theme.TextPrimary : Theme.TextMuted;
+                    int textX = (int)(rc.X + Sf(41));
+                    int scWidth = 0;
+                    if (!string.IsNullOrEmpty(item.ShortcutText))
+                    {
+                        scWidth = Math.Min(S(136), NativeMethods.MeasureTextWidth(_hfShortcut, item.ShortcutText) + S(4));
+                    }
+                    int rightReserve = scWidth == 0 ? S(12) : (scWidth + S(22));
+                    var textRect = new NativeMethods.RECT(textX, (int)rc.Y, Math.Max(textX + 10, (int)rc.Right - rightReserve), (int)rc.Bottom);
+                    NativeMethods.DrawGlassText(hTheme, memDc, _hfText, item.Text, textColor, textRect, leftText);
+
+                    if (scWidth > 0)
+                    {
+                        int scRight = (int)(rc.Right - Sf(12));
+                        int scLeft = Math.Max(textRect.Right + S(6), scRight - scWidth);
+                        var scRect = new NativeMethods.RECT(scLeft, (int)rc.Y, scRight, (int)rc.Bottom);
+                        NativeMethods.DrawGlassText(hTheme, memDc, _hfShortcut, item.ShortcutText, Theme.TextMuted, scRect, rightText);
+                    }
                 }
+            }
+            finally
+            {
+                if (savedDc != 0) NativeMethods.RestoreDC(memDc, savedDc);
             }
         }
 
         private int HitTestItem(Point pt)
         {
+            float clipPad = Sf(4);
+            if (pt.Y < clipPad || pt.Y > Height - clipPad) return -1;
+            var shifted = new PointF(pt.X, pt.Y + _scrollY);
             for (int i = 0; i < _items.Count; i++)
             {
                 if (_items[i].IsSeparator || !_items[i].IsEnabled) continue;
-                if (_itemRects[i].Contains(pt)) return i;
+                if (_itemRects[i].Contains(shifted)) return i;
             }
             return -1;
+        }
+
+        private void OnMenuMouseWheel(object sender, MouseEventArgs e)
+        {
+            if (_maxScrollY <= 0) return;
+            int step = S(34) * 2;
+            int next = _scrollY + (e.Delta > 0 ? -step : step);
+            next = Math.Max(0, Math.Min(_maxScrollY, next));
+            if (next != _scrollY)
+            {
+                _scrollY = next;
+                _hoverIndex = HitTestItem(e.Location);
+                Cursor = _hoverIndex >= 0 ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        private void EnsureItemVisible(int index)
+        {
+            if (_maxScrollY <= 0 || index < 0 || index >= _itemRects.Count) return;
+            RectangleF rc = _itemRects[index];
+            float pad = Sf(6);
+            if (rc.Top - _scrollY < pad)
+            {
+                _scrollY = Math.Max(0, (int)Math.Floor(rc.Top - pad));
+            }
+            else if (rc.Bottom - _scrollY > Height - pad)
+            {
+                _scrollY = Math.Min(_maxScrollY, (int)Math.Ceiling(rc.Bottom - Height + pad));
+            }
         }
 
         private void OnMenuMouseMove(object sender, MouseEventArgs e)
@@ -313,6 +414,7 @@ namespace YamahaFlyout
                 if (!_items[next].IsSeparator && _items[next].IsEnabled)
                 {
                     _hoverIndex = next;
+                    EnsureItemVisible(next);
                     Invalidate();
                     return;
                 }

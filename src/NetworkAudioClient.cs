@@ -50,6 +50,33 @@ namespace YamahaFlyout
         }
     }
 
+    internal sealed class AudioInputOption
+    {
+        public string Id { get; set; }
+        public string DefaultLabel { get; set; }
+        public string CustomName { get; set; }
+        public bool IsStreaming { get; set; }
+
+        public AudioInputOption()
+        {
+            Id = "";
+            DefaultLabel = "";
+            CustomName = "";
+        }
+
+        public string DisplayLabel
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(CustomName))
+                {
+                    return DefaultLabel + " · " + CustomName;
+                }
+                return DefaultLabel;
+            }
+        }
+    }
+
     internal sealed class AudioState
     {
         public bool Connected { get; set; }
@@ -59,6 +86,7 @@ namespace YamahaFlyout
         public string DisplayName { get; set; }
 
         public bool SupportsPower { get; set; }
+        public bool SupportsInputSwitch { get; set; }
         public bool IsPoweredOn { get; set; }
         public int Volume { get; set; }
         public int MaxVolume { get; set; }
@@ -67,6 +95,7 @@ namespace YamahaFlyout
         public double VolumeDb { get; set; }
         public string VolumeUnit { get; set; } // "dB", "%", ""
         public string ActiveInput { get; set; }
+        public string ActiveInputCustomName { get; set; }
 
         public string PlayInput { get; set; }
         public string PlaybackStatus { get; set; }
@@ -88,6 +117,7 @@ namespace YamahaFlyout
             MaxVolume = 100;
             VolumeUnit = "%";
             ActiveInput = "";
+            ActiveInputCustomName = "";
             PlayInput = "";
             PlaybackStatus = "stop";
             Track = "";
@@ -158,9 +188,30 @@ namespace YamahaFlyout
 
         public string FormatInputName()
         {
-            string raw = (ActiveInput ?? "").Trim();
+            return FormatCanonicalInputName(ActiveInput);
+        }
+
+        public string FormatInputDisplay(bool includeCustomName)
+        {
+            string canonical = FormatCanonicalInputName(ActiveInput);
+            if (string.IsNullOrEmpty(canonical)) return "";
+            if (includeCustomName && !string.IsNullOrEmpty(ActiveInputCustomName))
+            {
+                return canonical + " · " + ActiveInputCustomName;
+            }
+            return canonical;
+        }
+
+        public static string FormatCanonicalInputName(string rawInput)
+        {
+            string raw = (rawInput ?? "").Trim();
             if (string.IsNullOrEmpty(raw)) return "";
-            switch (raw.ToLowerInvariant())
+            string key = raw.ToLowerInvariant().Replace(" ", "_");
+            if (key.StartsWith("hdmi_", StringComparison.Ordinal)) key = "hdmi" + key.Substring(5);
+            else if (key.StartsWith("audio_", StringComparison.Ordinal)) key = "audio" + key.Substring(6);
+            else if (key.StartsWith("av_", StringComparison.Ordinal)) key = "av" + key.Substring(3);
+
+            switch (key)
             {
                 case "hdmi1": return "HDMI 1";
                 case "hdmi2": return "HDMI 2";
@@ -169,8 +220,27 @@ namespace YamahaFlyout
                 case "hdmi5": return "HDMI 5";
                 case "hdmi6": return "HDMI 6";
                 case "hdmi7": return "HDMI 7";
+                case "hdmi8": return "HDMI 8";
+                case "hdmi": return "HDMI";
+                case "av1": return "AV 1";
+                case "av2": return "AV 2";
+                case "av3": return "AV 3";
+                case "av4": return "AV 4";
+                case "av5": return "AV 5";
+                case "av6": return "AV 6";
+                case "v_aux": return "V-AUX";
+                case "aux": return "AUX";
+                case "aux1": return "AUX 1";
+                case "aux2": return "AUX 2";
+                case "optical":
+                case "optical1": return "Optical 1";
+                case "optical2": return "Optical 2";
+                case "coaxial":
+                case "coaxial1": return "Coaxial 1";
+                case "coaxial2": return "Coaxial 2";
                 case "spotify": return "Spotify";
                 case "airplay": return "AirPlay";
+                case "bt":
                 case "bluetooth": return "Bluetooth";
                 case "net_radio": return "Net Radio";
                 case "usb": return "USB";
@@ -180,10 +250,21 @@ namespace YamahaFlyout
                 case "deezer": return "Deezer";
                 case "amazon_music": return "Amazon Music";
                 case "napster": return "Napster";
-                case "mc_link": return "MusicCast Link";
+                case "mc_link":
+                case "musiccast_link": return "MusicCast Link";
                 case "tv": return "TV";
                 case "tuner": return "Radio FM/DAB";
                 case "phono": return "Phono";
+                case "cd": return "CD";
+                case "bd": return "Blu-ray";
+                case "dvd": return "DVD";
+                case "game": return "Game";
+                case "game1": return "Game 1";
+                case "game2": return "Game 2";
+                case "mplay": return "Media Player";
+                case "sat/cbl":
+                case "cbl/sat": return "CBL/SAT";
+                case "net": return "Network";
                 case "audio1": return "Audio 1";
                 case "audio2": return "Audio 2";
                 case "audio3": return "Audio 3";
@@ -192,6 +273,42 @@ namespace YamahaFlyout
                 case "upnp": return "UPnP Audio";
                 default: return raw.Replace("_", " ");
             }
+        }
+
+        public static bool IsMeaningfulCustomName(string rawId, string canonicalLabel, string candidate)
+        {
+            if (string.IsNullOrEmpty(candidate)) return false;
+            string trimmed = candidate.Trim();
+            if (trimmed.Length == 0) return false;
+
+            bool hasAlphaNum = false;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                if (char.IsLetterOrDigit(trimmed[i])) { hasAlphaNum = true; break; }
+            }
+            if (!hasAlphaNum) return false;
+
+            string normCand = NormalizeComparableToken(trimmed);
+            if (normCand.Length == 0) return false;
+            if (normCand == NormalizeComparableToken(rawId)) return false;
+            if (normCand == NormalizeComparableToken(canonicalLabel)) return false;
+            if (normCand == "tuner" && string.Equals(rawId, "tuner", StringComparison.OrdinalIgnoreCase)) return false;
+            if (normCand == "server" && string.Equals(rawId, "server", StringComparison.OrdinalIgnoreCase)) return false;
+            if (normCand == "netradio" && string.Equals(rawId, "net_radio", StringComparison.OrdinalIgnoreCase)) return false;
+            if (normCand == "musiccastlink" && string.Equals(rawId, "mc_link", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+
+        private static string NormalizeComparableToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
+            }
+            return sb.ToString();
         }
     }
 
@@ -208,6 +325,9 @@ namespace YamahaFlyout
     {
         private AudioDevice _device = new AudioDevice();
         private readonly object _sync = new object();
+        private string _cachedInputsDeviceKey = "";
+        private List<AudioInputOption> _cachedInputs = new List<AudioInputOption>();
+        private DateTime _cachedInputsUtc = DateTime.MinValue;
 
         public AudioDevice ActiveDevice
         {
@@ -248,6 +368,44 @@ namespace YamahaFlyout
                     UpnpAvTransportUrl = AppConfig.SanitizeLocalPath(dev.UpnpAvTransportUrl)
                 };
                 if (_device.Protocol == "auto") _device.Protocol = "musiccast";
+                if (!string.Equals(_cachedInputsDeviceKey, _device.UniqueKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cachedInputsDeviceKey = "";
+                    _cachedInputs = new List<AudioInputOption>();
+                    _cachedInputsUtc = DateTime.MinValue;
+                }
+            }
+        }
+
+        public List<AudioInputOption> GetCachedInputs()
+        {
+            lock (_sync)
+            {
+                if (!string.Equals(_cachedInputsDeviceKey, _device.UniqueKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new List<AudioInputOption>();
+                }
+                return new List<AudioInputOption>(_cachedInputs);
+            }
+        }
+
+        public string LookupCustomInputName(string rawInputId)
+        {
+            if (string.IsNullOrEmpty(rawInputId)) return "";
+            lock (_sync)
+            {
+                if (!string.Equals(_cachedInputsDeviceKey, _device.UniqueKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return "";
+                }
+                for (int i = 0; i < _cachedInputs.Count; i++)
+                {
+                    if (string.Equals(_cachedInputs[i].Id, rawInputId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return _cachedInputs[i].CustomName ?? "";
+                    }
+                }
+                return "";
             }
         }
 
@@ -610,7 +768,8 @@ namespace YamahaFlyout
                 Port = 80,
                 Protocol = "musiccast",
                 DisplayName = dev.DisplayName,
-                SupportsPower = true
+                SupportsPower = true,
+                SupportsInputSwitch = true
             };
 
             try
@@ -649,6 +808,20 @@ namespace YamahaFlyout
                 state.MaxVolume = maxVol > 0 ? maxVol : 161;
                 state.IsMuted = MiniJson.GetBool(st, "mute", false);
                 state.ActiveInput = MiniJson.GetString(st, "input", "");
+                string cachedCustom = LookupCustomInputName(state.ActiveInput);
+                if (!string.IsNullOrEmpty(cachedCustom))
+                {
+                    state.ActiveInputCustomName = cachedCustom;
+                }
+                else
+                {
+                    string rawText = MiniJson.GetString(st, "input_text", "").Trim();
+                    string canon = AudioState.FormatCanonicalInputName(state.ActiveInput);
+                    if (AudioState.IsMeaningfulCustomName(state.ActiveInput, canon, rawText))
+                    {
+                        state.ActiveInputCustomName = rawText;
+                    }
+                }
 
                 var actual = MiniJson.GetObject(st, "actual_volume");
                 if (actual != null)
@@ -708,6 +881,7 @@ namespace YamahaFlyout
                 Protocol = "yamaha_xml",
                 DisplayName = dev.DisplayName,
                 SupportsPower = true,
+                SupportsInputSwitch = true,
                 MaxVolume = 161,
                 IsDbVolume = true,
                 VolumeUnit = "dB"
@@ -723,6 +897,7 @@ namespace YamahaFlyout
                 state.IsPoweredOn = string.Equals(ExtractXmlTag(xml, "Power"), "On", StringComparison.OrdinalIgnoreCase);
                 state.IsMuted = string.Equals(ExtractXmlTag(xml, "Mute"), "On", StringComparison.OrdinalIgnoreCase);
                 state.ActiveInput = ExtractXmlTag(xml, "Input_Sel");
+                state.ActiveInputCustomName = LookupCustomInputName(state.ActiveInput);
 
                 int tenthsDb;
                 if (int.TryParse(ExtractXmlTag(xml, "Val"), out tenthsDb))
@@ -761,6 +936,7 @@ namespace YamahaFlyout
                 Protocol = "denon_avr",
                 DisplayName = dev.DisplayName,
                 SupportsPower = true,
+                SupportsInputSwitch = true,
                 MaxVolume = 196, // -80.0..+18.0 dB in 0.5 dB steps
                 IsDbVolume = true,
                 VolumeUnit = "dB"
@@ -780,6 +956,7 @@ namespace YamahaFlyout
 
                 string inputBlock = ExtractXmlTag(xml, "InputFuncSelect");
                 state.ActiveInput = DecodeXmlEntities(ExtractXmlTag(inputBlock, "value"));
+                state.ActiveInputCustomName = LookupCustomInputName(state.ActiveInput);
 
                 string volBlock = ExtractXmlTag(xml, "MasterVolume");
                 string volStr = ExtractXmlTag(volBlock, "value").Trim();
@@ -1076,26 +1253,530 @@ namespace YamahaFlyout
             if (string.IsNullOrEmpty(dev.IpAddress)) return false;
             if (seconds < 0) seconds = 0;
 
+                return await Task.Run(() =>
+                {
+                    try
+                    {
+                        if (dev.Protocol == "upnp" && !string.IsNullOrEmpty(dev.UpnpAvTransportUrl))
+                        {
+                            string target = FormatSecondsAsHms(seconds);
+                            SendUpnpSoap(dev.IpAddress, dev.Port, dev.UpnpAvTransportUrl, "urn:schemas-upnp-org:service:AVTransport:1", "Seek",
+                                "<u:Seek xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>" + target + "</Target></u:Seek>", 1400);
+                            return true;
+                        }
+                        if (dev.Protocol == "musiccast")
+                        {
+                            RawHttpGetText(dev.IpAddress, 80, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1400);
+                            return true;
+                        }
+                        return false;
+                    }
+                    catch { return false; }
+                });
+        }
+
+        public async Task<List<AudioInputOption>> FetchInputsAsync(bool forceRefresh)
+        {
+            AudioDevice dev = ActiveDevice;
+            if (string.IsNullOrEmpty(dev.IpAddress) || !AppConfig.IsPrivateLanIpv4(dev.IpAddress) || dev.Protocol == "upnp")
+            {
+                return new List<AudioInputOption>();
+            }
+
+            if (!forceRefresh)
+            {
+                lock (_sync)
+                {
+                    if (string.Equals(_cachedInputsDeviceKey, dev.UniqueKey, StringComparison.OrdinalIgnoreCase) &&
+                        _cachedInputs.Count > 0 &&
+                        (DateTime.UtcNow - _cachedInputsUtc).TotalSeconds < 90)
+                    {
+                        return new List<AudioInputOption>(_cachedInputs);
+                    }
+                }
+            }
+
+            return await Task.Run(() =>
+            {
+                List<AudioInputOption> list;
+                if (dev.Protocol == "yamaha_xml") list = FetchYamahaXmlInputsBlocking(dev);
+                else if (dev.Protocol == "denon_avr") list = FetchDenonAvrInputsBlocking(dev);
+                else list = FetchMusicCastInputsBlocking(dev);
+
+                if (list != null && list.Count > 0)
+                {
+                    lock (_sync)
+                    {
+                        if (string.Equals(_device.UniqueKey, dev.UniqueKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _cachedInputsDeviceKey = dev.UniqueKey;
+                            _cachedInputs = new List<AudioInputOption>(list);
+                            _cachedInputsUtc = DateTime.UtcNow;
+                        }
+                    }
+                }
+                return list ?? new List<AudioInputOption>();
+            });
+        }
+
+        public async Task<bool> SetInputAsync(string inputId)
+        {
+            AudioDevice dev = ActiveDevice;
+            if (string.IsNullOrEmpty(dev.IpAddress) || !AppConfig.IsPrivateLanIpv4(dev.IpAddress) || dev.Protocol == "upnp")
+            {
+                return false;
+            }
+            string clean = SanitizeInputId(inputId, dev.Protocol);
+            if (string.IsNullOrEmpty(clean)) return false;
+
             return await Task.Run(() =>
             {
                 try
                 {
-                    if (dev.Protocol == "upnp" && !string.IsNullOrEmpty(dev.UpnpAvTransportUrl))
+                    if (dev.Protocol == "yamaha_xml")
                     {
-                        string target = FormatSecondsAsHms(seconds);
-                        SendUpnpSoap(dev.IpAddress, dev.Port, dev.UpnpAvTransportUrl, "urn:schemas-upnp-org:service:AVTransport:1", "Seek",
-                            "<u:Seek xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>" + target + "</Target></u:Seek>", 1400);
+                        string resp = RawHttpPostText(dev.IpAddress, 80, "/YamahaRemoteControl/ctrl", "text/xml; charset=utf-8", null,
+                            "<YAMAHA_AV cmd=\"PUT\"><Main_Zone><Input><Input_Sel>" + EscapeXmlText(clean) + "</Input_Sel></Input></Main_Zone></YAMAHA_AV>", 1600);
+                        return !string.IsNullOrEmpty(resp) && resp.IndexOf("RC=\"0\"", StringComparison.OrdinalIgnoreCase) >= 0;
+                    }
+                    if (dev.Protocol == "denon_avr")
+                    {
+                        RawHttpGetText(dev.IpAddress, 80, "/MainZone/index.put.asp?cmd0=PutZone_InputFunction/" + Uri.EscapeDataString(clean), 1600);
                         return true;
                     }
-                    if (dev.Protocol == "musiccast")
-                    {
-                        RawHttpGetText(dev.IpAddress, 80, "/YamahaExtendedControl/v1/netusb/setPlayPosition?position=" + seconds.ToString(CultureInfo.InvariantCulture), 1400);
-                        return true;
-                    }
-                    return false;
+                    string json = RawHttpGetText(dev.IpAddress, 80, "/YamahaExtendedControl/v1/main/setInput?input=" + Uri.EscapeDataString(clean), 1600);
+                    var obj = MiniJson.ParseObject(json);
+                    return obj != null && MiniJson.GetInt(obj, "response_code", -1) == 0;
                 }
                 catch { return false; }
             });
+        }
+
+        private static string SanitizeInputId(string inputId, string protocol)
+        {
+            if (string.IsNullOrEmpty(inputId)) return "";
+            string s = inputId.Trim();
+            if (s.Length == 0 || s.Length > 64) return "";
+            if (s.Contains("..") || s.IndexOf('\r') >= 0 || s.IndexOf('\n') >= 0 || s.IndexOf('\0') >= 0) return "";
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c < 0x20) return "";
+                if (protocol == "musiccast" && !(char.IsLetterOrDigit(c) || c == '_' || c == '-')) return "";
+            }
+            return s;
+        }
+
+        private List<AudioInputOption> FetchMusicCastInputsBlocking(AudioDevice dev)
+        {
+            var ids = new List<string>();
+            var yxcNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var xmlNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                string featJson = RawHttpGetText(dev.IpAddress, 80, "/YamahaExtendedControl/v1/system/getFeatures", 1600);
+                var feat = MiniJson.ParseObject(featJson);
+                if (feat != null && MiniJson.GetInt(feat, "response_code", -1) == 0)
+                {
+                    List<object> zones = MiniJson.GetArray(feat, "zone");
+                    if (zones != null)
+                    {
+                        for (int i = 0; i < zones.Count; i++)
+                        {
+                            var z = zones[i] as Dictionary<string, object>;
+                            if (z == null) continue;
+                            if (string.Equals(MiniJson.GetString(z, "id", ""), "main", StringComparison.OrdinalIgnoreCase))
+                            {
+                                List<object> inList = MiniJson.GetArray(z, "input_list");
+                                if (inList != null)
+                                {
+                                    for (int j = 0; j < inList.Count; j++)
+                                    {
+                                        string id = inList[j] as string;
+                                        if (!string.IsNullOrEmpty(id) && !ids.Contains(id)) ids.Add(id);
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string nameJson = RawHttpGetText(dev.IpAddress, 80, "/YamahaExtendedControl/v1/system/getNameText", 1400);
+                var names = MiniJson.ParseObject(nameJson);
+                if (names != null && MiniJson.GetInt(names, "response_code", -1) == 0)
+                {
+                    List<object> inList = MiniJson.GetArray(names, "input_list");
+                    if (inList != null)
+                    {
+                        for (int i = 0; i < inList.Count; i++)
+                        {
+                            var item = inList[i] as Dictionary<string, object>;
+                            if (item == null) continue;
+                            string id = MiniJson.GetString(item, "id", "").Trim();
+                            string txt = MiniJson.GetString(item, "text", "").Trim();
+                            if (!string.IsNullOrEmpty(id))
+                            {
+                                yxcNames[id] = txt;
+                                if (!ids.Contains(id)) ids.Add(id);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // Optional AVR XML enrichment: retrieves connected HDMI-CEC / OSD device names (e.g. "GeForce RTX 40")
+            // when YXC getNameText has placeholder text, plus user-configured Input_Skip flags.
+            TryFetchYamahaXmlEnrichment(dev.IpAddress, xmlNames, skipped);
+
+            var result = new List<AudioInputOption>();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                string id = ids[i];
+                if (skipped.Contains(id)) continue;
+                string canonical = AudioState.FormatCanonicalInputName(id);
+                string custom = "";
+
+                string yxc;
+                if (yxcNames.TryGetValue(id, out yxc) && AudioState.IsMeaningfulCustomName(id, canonical, yxc))
+                {
+                    custom = yxc.Trim();
+                }
+                else
+                {
+                    string xn;
+                    if (xmlNames.TryGetValue(id, out xn) && AudioState.IsMeaningfulCustomName(id, canonical, xn))
+                    {
+                        custom = xn.Trim();
+                    }
+                }
+
+                result.Add(new AudioInputOption
+                {
+                    Id = id,
+                    DefaultLabel = canonical,
+                    CustomName = custom,
+                    IsStreaming = IsStreamingInputId(id)
+                });
+            }
+
+            SortInputOptions(result);
+            return result;
+        }
+
+        private List<AudioInputOption> FetchYamahaXmlInputsBlocking(AudioDevice dev)
+        {
+            var result = new List<AudioInputOption>();
+            var xmlNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            TryFetchYamahaXmlEnrichment(dev.IpAddress, xmlNames, skipped);
+
+            try
+            {
+                string xml = RawHttpPostText(dev.IpAddress, 80, "/YamahaRemoteControl/ctrl", "text/xml; charset=utf-8", null,
+                    "<YAMAHA_AV cmd=\"GET\"><Main_Zone><Input><Input_Sel_Item>GetParam</Input_Sel_Item></Input></Main_Zone></YAMAHA_AV>", 1600);
+                if (!string.IsNullOrEmpty(xml))
+                {
+                    int pos = 0;
+                    while (pos < xml.Length)
+                    {
+                        int itemStart = xml.IndexOf("<Item_", pos, StringComparison.OrdinalIgnoreCase);
+                        if (itemStart < 0) break;
+                        int openEnd = xml.IndexOf('>', itemStart);
+                        if (openEnd < 0) break;
+                        string tag = xml.Substring(itemStart + 1, openEnd - itemStart - 1);
+                        int itemEnd = xml.IndexOf("</" + tag + ">", openEnd + 1, StringComparison.OrdinalIgnoreCase);
+                        if (itemEnd < 0) break;
+
+                        string block = xml.Substring(openEnd + 1, itemEnd - openEnd - 1);
+                        pos = itemEnd + tag.Length + 3;
+
+                        string rw = ExtractXmlTag(block, "RW").Trim();
+                        if (!string.IsNullOrEmpty(rw) && rw.IndexOf('W') < 0) continue;
+
+                        string param = DecodeXmlEntities(ExtractXmlTag(block, "Param")).Trim();
+                        string title = DecodeXmlEntities(ExtractXmlTag(block, "Title")).Trim();
+                        if (string.IsNullOrEmpty(param)) continue;
+
+                        string normKey = NormalizeYamahaXmlInputTag(param);
+                        if (skipped.Contains(normKey)) continue;
+
+                        string canonical = AudioState.FormatCanonicalInputName(param);
+                        string custom = "";
+                        if (AudioState.IsMeaningfulCustomName(param, canonical, title))
+                        {
+                            custom = title;
+                        }
+                        else
+                        {
+                            string xn;
+                            if (xmlNames.TryGetValue(normKey, out xn) && AudioState.IsMeaningfulCustomName(param, canonical, xn))
+                            {
+                                custom = xn.Trim();
+                            }
+                        }
+
+                        result.Add(new AudioInputOption
+                        {
+                            Id = param,
+                            DefaultLabel = canonical,
+                            CustomName = custom,
+                            IsStreaming = IsStreamingInputId(normKey)
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            SortInputOptions(result);
+            return result;
+        }
+
+        private List<AudioInputOption> FetchDenonAvrInputsBlocking(AudioDevice dev)
+        {
+            var result = new List<AudioInputOption>();
+            try
+            {
+                string xml = RawHttpGetText(dev.IpAddress, 80, "/goform/formMainZone_MainZoneXml.xml", 1500);
+                if (string.IsNullOrEmpty(xml)) return result;
+
+                List<string> funcs = ExtractRepeatedXmlTag(ExtractXmlTag(xml, "InputFuncList"), "value");
+                List<string> renames = ExtractRepeatedXmlTag(ExtractXmlTag(xml, "RenameSource"), "value");
+                List<string> deletes = ExtractRepeatedXmlTag(ExtractXmlTag(xml, "SourceDelete"), "value");
+
+                for (int i = 0; i < funcs.Count; i++)
+                {
+                    string id = DecodeXmlEntities(funcs[i]).Trim();
+                    if (string.IsNullOrEmpty(id)) continue;
+                    if (i < deletes.Count && string.Equals(deletes[i].Trim(), "DEL", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    string canonical = AudioState.FormatCanonicalInputName(id);
+                    string custom = "";
+                    if (i < renames.Count)
+                    {
+                        string rn = DecodeXmlEntities(renames[i]).Trim();
+                        if (AudioState.IsMeaningfulCustomName(id, canonical, rn)) custom = rn;
+                    }
+
+                    result.Add(new AudioInputOption
+                    {
+                        Id = id,
+                        DefaultLabel = canonical,
+                        CustomName = custom,
+                        IsStreaming = IsStreamingInputId(id)
+                    });
+                }
+            }
+            catch { }
+
+            SortInputOptions(result);
+            return result;
+        }
+
+        private static void TryFetchYamahaXmlEnrichment(string ip, Dictionary<string, string> xmlNames, HashSet<string> skipped)
+        {
+            try
+            {
+                string cfgXml = RawHttpPostText(ip, 80, "/YamahaRemoteControl/ctrl", "text/xml; charset=utf-8", null,
+                    "<YAMAHA_AV cmd=\"GET\"><System><Config>GetParam</Config></System></YAMAHA_AV>", 650);
+                if (!string.IsNullOrEmpty(cfgXml))
+                {
+                    string nameBlock = ExtractXmlTag(cfgXml, "Name");
+                    string inputBlock = ExtractXmlTag(nameBlock, "Input");
+                    foreach (KeyValuePair<string, string> kv in ExtractXmlChildPairs(inputBlock))
+                    {
+                        string key = NormalizeYamahaXmlInputTag(kv.Key);
+                        string val = DecodeXmlEntities(kv.Value).Trim();
+                        if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(val))
+                        {
+                            xmlNames[key] = val;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string skipXml = RawHttpPostText(ip, 80, "/YamahaRemoteControl/ctrl", "text/xml; charset=utf-8", null,
+                    "<YAMAHA_AV cmd=\"GET\"><System><Input_Output><Input_Skip>GetParam</Input_Skip></Input_Output></System></YAMAHA_AV>", 550);
+                if (!string.IsNullOrEmpty(skipXml))
+                {
+                    string skipBlock = ExtractXmlTag(skipXml, "Input_Skip");
+                    foreach (KeyValuePair<string, string> kv in ExtractXmlChildPairs(skipBlock))
+                    {
+                        if (string.Equals(kv.Value.Trim(), "On", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string key = NormalizeYamahaXmlInputTag(kv.Key);
+                            if (!string.IsNullOrEmpty(key)) skipped.Add(key);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static string NormalizeYamahaXmlInputTag(string tag)
+        {
+            string s = (tag ?? "").Trim().ToLowerInvariant().Replace(" ", "_");
+            if (s == "musiccast_link") return "mc_link";
+            if (s.StartsWith("hdmi_", StringComparison.Ordinal)) return "hdmi" + s.Substring(5);
+            if (s.StartsWith("audio_", StringComparison.Ordinal)) return "audio" + s.Substring(6);
+            if (s.StartsWith("av_", StringComparison.Ordinal)) return "av" + s.Substring(3);
+            return s;
+        }
+
+        private static bool IsStreamingInputId(string id)
+        {
+            string s = NormalizeYamahaXmlInputTag(id);
+            switch (s)
+            {
+                case "spotify":
+                case "airplay":
+                case "net_radio":
+                case "server":
+                case "tidal":
+                case "qobuz":
+                case "deezer":
+                case "amazon_music":
+                case "napster":
+                case "mc_link":
+                case "pandora":
+                case "siriusxm":
+                case "juke":
+                case "radiko":
+                case "net":
+                case "heos":
+                case "mserver":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static int InputSortPriority(AudioInputOption opt)
+        {
+            string id = NormalizeYamahaXmlInputTag(opt.Id);
+            if (id.StartsWith("hdmi", StringComparison.Ordinal)) return 0;
+            if (id == "tv" || id == "earc" || id == "arc") return 1;
+            if (id == "game" || id.StartsWith("game", StringComparison.Ordinal) || id == "bd" || id == "dvd" || id == "mplay" || id == "sat/cbl" || id == "cbl/sat") return 2;
+            if (id.StartsWith("av", StringComparison.Ordinal) || id.StartsWith("audio", StringComparison.Ordinal) ||
+                id.StartsWith("opt", StringComparison.Ordinal) || id.StartsWith("coax", StringComparison.Ordinal) ||
+                id.StartsWith("aux", StringComparison.Ordinal) || id == "v_aux" || id == "phono" || id == "cd") return 3;
+            if (id == "bluetooth" || id == "bt") return 4;
+            if (id == "usb") return 5;
+            if (id == "tuner") return 6;
+            if (opt.IsStreaming) return 10;
+            return 7;
+        }
+
+        private static int ExtractTrailingNumber(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            int end = s.Length - 1;
+            while (end >= 0 && char.IsDigit(s[end])) end--;
+            if (end == s.Length - 1) return 0;
+            int n;
+            return int.TryParse(s.Substring(end + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : 0;
+        }
+
+        private static void SortInputOptions(List<AudioInputOption> list)
+        {
+            if (list == null || list.Count <= 1) return;
+            list.Sort((a, b) =>
+            {
+                int pa = InputSortPriority(a);
+                int pb = InputSortPriority(b);
+                if (pa != pb) return pa.CompareTo(pb);
+
+                int na = ExtractTrailingNumber(a.Id);
+                int nb = ExtractTrailingNumber(b.Id);
+                if (na > 0 && nb > 0 && na != nb)
+                {
+                    string preA = a.Id.Substring(0, a.Id.Length - na.ToString(CultureInfo.InvariantCulture).Length);
+                    string preB = b.Id.Substring(0, b.Id.Length - nb.ToString(CultureInfo.InvariantCulture).Length);
+                    if (string.Equals(preA, preB, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return na.CompareTo(nb);
+                    }
+                }
+                return string.Compare(a.DefaultLabel, b.DefaultLabel, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        private static List<KeyValuePair<string, string>> ExtractXmlChildPairs(string block)
+        {
+            var pairs = new List<KeyValuePair<string, string>>();
+            if (string.IsNullOrEmpty(block)) return pairs;
+            int pos = 0;
+            while (pos < block.Length)
+            {
+                int lt = block.IndexOf('<', pos);
+                if (lt < 0 || lt + 1 >= block.Length) break;
+                if (block[lt + 1] == '/' || block[lt + 1] == '?' || block[lt + 1] == '!')
+                {
+                    int skip = block.IndexOf('>', lt + 1);
+                    if (skip < 0) break;
+                    pos = skip + 1;
+                    continue;
+                }
+                int gt = block.IndexOf('>', lt + 1);
+                if (gt < 0) break;
+                string tagRaw = block.Substring(lt + 1, gt - lt - 1).Trim();
+                if (tagRaw.EndsWith("/", StringComparison.Ordinal))
+                {
+                    pos = gt + 1;
+                    continue;
+                }
+                int sp = tagRaw.IndexOf(' ');
+                string tagName = sp > 0 ? tagRaw.Substring(0, sp) : tagRaw;
+                string closeTag = "</" + tagName + ">";
+                int closeIdx = block.IndexOf(closeTag, gt + 1, StringComparison.OrdinalIgnoreCase);
+                if (closeIdx < 0) { pos = gt + 1; continue; }
+
+                string inner = block.Substring(gt + 1, closeIdx - gt - 1);
+                pairs.Add(new KeyValuePair<string, string>(tagName, inner));
+                pos = closeIdx + closeTag.Length;
+            }
+            return pairs;
+        }
+
+        private static List<string> ExtractRepeatedXmlTag(string block, string tagName)
+        {
+            var items = new List<string>();
+            if (string.IsNullOrEmpty(block) || string.IsNullOrEmpty(tagName)) return items;
+            string open = "<" + tagName + ">";
+            string close = "</" + tagName + ">";
+            int pos = 0;
+            while (pos < block.Length)
+            {
+                int s = block.IndexOf(open, pos, StringComparison.OrdinalIgnoreCase);
+                if (s < 0) break;
+                int contentStart = s + open.Length;
+                int e = block.IndexOf(close, contentStart, StringComparison.OrdinalIgnoreCase);
+                if (e < 0) break;
+                items.Add(block.Substring(contentStart, e - contentStart));
+                pos = e + close.Length;
+            }
+            return items;
+        }
+
+        private static string EscapeXmlText(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("&", "&amp;")
+                    .Replace("<", "&lt;")
+                    .Replace(">", "&gt;")
+                    .Replace("\"", "&quot;")
+                    .Replace("'", "&apos;");
         }
 
         public async Task<byte[]> FetchAlbumArtAsync(string albumArtUrl)

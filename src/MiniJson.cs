@@ -70,6 +70,14 @@ namespace YamahaFlyout
             return null;
         }
 
+        public static List<object> GetArray(Dictionary<string, object> obj, string key)
+        {
+            if (obj == null) return null;
+            object v;
+            if (obj.TryGetValue(key, out v)) return v as List<object>;
+            return null;
+        }
+
         public static string EscapeString(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";

@@ -10,12 +10,13 @@ Wykorzystuje układ **dwóch oddzielnych, półprzezroczystych kart Acrylic (efe
 
 ## Funkcje (bez zbędnych dodatków)
 
-Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
+Aplikacja skupia się wyłącznie na najważniejszych funkcjach codziennego sterowania:
 
 - **Włączanie / Czuwanie** — kafelek zasilania w stylu Windows 11 Quick Settings podświetlony kolorem akcentu systemu.
 - **Pauzowanie / Wznawianie (hybrydowe Yamaha + Windows SMTC)** — automatycznie wyświetla tytuł, wykonawcę, okładkę `64×64` i steruje odtwarzaniem zarówno z **Yamaha MusicCast** (*Spotify Connect, AirPlay, Bluetooth, TIDAL, USB*), jak i z **platform streamingowych na komputerze** (*Spotify, YouTube / YouTube Music w Operze/Chrome/Edge, Apple Music, TIDAL, SoundCloud, VLC*), gdy amplituner gra przez `HDMI`.
 - **Przewijanie** — krótkie kliknięcie `⏮` / `⏭` przełącza utwory, **przytrzymanie** przewija w tył/przód (na platformach Windows co ±5 s), a pasek postępu pozwala przeskakiwać w dowolne miejsce utworu.
 - **Zmiana głośności i wyciszanie** — natywny suwak głośności w stylu WinUI 3 (z obsługą rolki myszy i odczytem w dB), kafelek wyciszenia oraz dynamiczna ikona głośnika.
+- **Zmiana wejścia (HDMI / konsole / TV / Audio / Bluetooth)** — przycisk w stopce dolnej karty (lub skrót `I`) otwiera półprzezroczyste menu wyboru źródła z nazwami podpiętych urządzeń (*Yamaha MusicCast/XML* i *Denon/Marantz*).
 
 ### Integracja z Windows 11
 
@@ -31,7 +32,7 @@ Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 
 ## Szybki start
 
-1. Pobierz `YamahaFlyout.exe` z zakładki **Releases** lub zbuduj samodzielnie przez `build.bat`.
+1. Pobierz `YamahaFlyout.exe` z zakładki [Releases](https://github.com/spadamy/YamahaFlyout/releases) lub zbuduj samodzielnie przez `build.bat`.
 2. Uruchom **`YamahaFlyout.exe`**.
 3. Ikona Yamahy pojawi się automatycznie na pasku zadań obok strzałki `^`.
 4. **Lewy klik** otwiera panel sterowania; **prawy klik** otwiera szybkie menu (*Włącz/Czuwanie*, *Wycisz*, *Wykryj w sieci*, *Ustaw IP ręcznie*, *Przypnij obok strzałki*, *Autostart z Windows*, *Zakończ*).
@@ -46,6 +47,7 @@ Aplikacja celowo ogranicza się wyłącznie do 4 kluczowych funkcji:
 | `←` / `→` | Poprzedni / Następny utwór |
 | `Przytrzymaj ⏮ / ⏭` | Szybkie cofanie / przewijanie |
 | `P` | Włącz / Czuwanie |
+| `I` | Otwórz menu zmiany wejścia |
 | `Esc` | Zamknij panel |
 
 ---
