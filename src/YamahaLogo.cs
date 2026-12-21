@@ -16,6 +16,42 @@ namespace YamahaFlyout
             if (pixelSize < 16) pixelSize = 16;
             if (pixelSize > 64) pixelSize = 64;
 
+            // Exact pixel-snapped 1px renderer at 16x16 so straight edges match native Windows 11 tray icons (Ethernet/Volume)
+            if (pixelSize == 16)
+            {
+                using (var finalBmp = new Bitmap(16, 16, PixelFormat.Format32bppArgb))
+                {
+                    Color fg = lightTaskbar
+                        ? Color.FromArgb(255, 26, 26, 26)
+                        : Color.FromArgb(255, 255, 255, 255);
+                    RenderSpeaker16PxCrisp(finalBmp, fg);
+
+                    if (isConnected && isPoweredOn && isMuted)
+                    {
+                        using (var g = Graphics.FromImage(finalBmp))
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            using (var cutPen = new Pen(
+                                lightTaskbar ? Color.FromArgb(200, 238, 242, 248) : Color.FromArgb(220, 24, 24, 24),
+                                2.4f))
+                            {
+                                cutPen.StartCap = LineCap.Round;
+                                cutPen.EndCap = LineCap.Round;
+                                g.DrawLine(cutPen, 1.5f, 1.5f, 14.0f, 14.0f);
+                            }
+                            using (var slashPen = new Pen(fg, 1.0f))
+                            {
+                                slashPen.StartCap = LineCap.Round;
+                                slashPen.EndCap = LineCap.Round;
+                                g.DrawLine(slashPen, 1.5f, 1.5f, 14.0f, 14.0f);
+                            }
+                        }
+                    }
+
+                    return NativeMethods.CreateIconFromBitmap(finalBmp);
+                }
+            }
+
             int ss = 4;
             int hiSize = pixelSize * ss;
 
@@ -41,13 +77,13 @@ namespace YamahaFlyout
                         float pad = hiSize * 0.14f;
                         using (var cutPen = new Pen(
                             lightTaskbar ? Color.FromArgb(200, 238, 242, 248) : Color.FromArgb(220, 24, 24, 24),
-                            Math.Max(2.2f * ss, hiSize * 0.16f)))
+                            Math.Max(2.0f * ss, hiSize * 0.14f)))
                         {
                             cutPen.StartCap = LineCap.Round;
                             cutPen.EndCap = LineCap.Round;
                             hg.DrawLine(cutPen, pad, pad, hiSize - pad, hiSize - pad);
                         }
-                        using (var slashPen = new Pen(fg, Math.Max(1.35f * ss, hiSize * 0.088f)))
+                        using (var slashPen = new Pen(fg, Math.Max(1.0f * ss, hiSize * 0.0625f)))
                         {
                             slashPen.StartCap = LineCap.Round;
                             slashPen.EndCap = LineCap.Round;
@@ -106,14 +142,67 @@ namespace YamahaFlyout
             }
         }
 
+        private static void RenderSpeaker16PxCrisp(Bitmap bmp, Color fg)
+        {
+            const int x0 = 2, x1 = 12, y0 = 0, y1 = 15;
+            Color corner = Color.FromArgb(160, fg.R, fg.G, fg.B);
+
+            // Exact 1px horizontal and vertical cabinet edges (matches Windows 11 Ethernet/Volume tray icons)
+            for (int x = x0 + 1; x <= x1 - 1; x++)
+            {
+                bmp.SetPixel(x, y0, fg);
+                bmp.SetPixel(x, y1, fg);
+            }
+            for (int y = y0 + 1; y <= y1 - 1; y++)
+            {
+                bmp.SetPixel(x0, y, fg);
+                bmp.SetPixel(x1, y, fg);
+            }
+            bmp.SetPixel(x0, y0, corner);
+            bmp.SetPixel(x1, y0, corner);
+            bmp.SetPixel(x0, y1, corner);
+            bmp.SetPixel(x1, y1, corner);
+
+            // Crisp 1px radial-AA lower woofer ring centered cleanly on pixel (7, 10)
+            const float cx = 7.5f;
+            const float wfY = 10.5f;
+            const float wfR = 3.0f;
+            const float wfHalfStroke = 0.485f; // ~0.97px stroke so cardinal pixels stay near-solid 255 without thickening
+            for (int py = y0 + 1; py <= y1 - 1; py++)
+            {
+                for (int px = x0 + 1; px <= x1 - 1; px++)
+                {
+                    double dx = (px + 0.5) - cx;
+                    double dy = (py + 0.5) - wfY;
+                    double dist = Math.Sqrt(dx * dx + dy * dy);
+                    double cov = (wfHalfStroke + 0.5) - Math.Abs(dist - wfR);
+                    if (cov > 0.02)
+                    {
+                        if (cov > 1.0) cov = 1.0;
+                        int a = (int)Math.Round(cov * 255.0);
+                        Color cur = bmp.GetPixel(px, py);
+                        if (a > cur.A)
+                        {
+                            bmp.SetPixel(px, py, Color.FromArgb(a, fg.R, fg.G, fg.B));
+                        }
+                    }
+                }
+            }
+
+            // Crisp single-pixel tweeter (7, 3) and woofer center dust-cap (7, 10)
+            bmp.SetPixel(7, 3, fg);
+            bmp.SetPixel(7, 10, fg);
+        }
+
         private static void DrawFrontSpeakerRaw(Graphics g, float cx, float cy, float scale, Color color, bool smallDotTweeter)
         {
             float cabW = scale * 0.68f;
             float cabH = scale * 0.90f;
             float x = cx - (cabW / 2.0f);
             float y = cy - (cabH / 2.0f);
-            float corner = Math.Max(2.0f, scale * 0.125f);
-            float stroke = Math.Max(1.85f, scale * 0.105f);
+            float corner = Math.Max(1.6f, scale * 0.11f);
+            // Match Windows 11 Segoe Fluent Icons 1/16 stroke weight (~1px at 16px)
+            float stroke = Math.Max(1.0f, scale * 0.0625f);
             float d = corner * 2.0f;
 
             using (var cabPath = new GraphicsPath())
@@ -133,10 +222,10 @@ namespace YamahaFlyout
 
             // Upper tweeter
             float twY = y + (cabH * 0.24f);
-            float twR = scale * 0.082f;
+            float twR = scale * 0.075f;
             if (smallDotTweeter)
             {
-                float dotR = Math.Max(1.55f, scale * 0.092f);
+                float dotR = Math.Max(1.2f, scale * 0.056f);
                 using (var b = new SolidBrush(color))
                 {
                     g.FillEllipse(b, cx - dotR, twY - dotR, dotR * 2f, dotR * 2f);
@@ -144,7 +233,7 @@ namespace YamahaFlyout
             }
             else
             {
-                using (var twPen = new Pen(color, Math.Max(1.65f, stroke * 0.72f)))
+                using (var twPen = new Pen(color, Math.Max(1.0f, stroke * 0.92f)))
                 {
                     g.DrawEllipse(twPen, cx - twR, twY - twR, twR * 2f, twR * 2f);
                 }
@@ -152,13 +241,13 @@ namespace YamahaFlyout
 
             // Lower woofer ring + center dust-cap dot
             float wfY = y + (cabH * 0.675f);
-            float wfR = scale * 0.172f;
-            using (var wfPen = new Pen(color, Math.Max(1.65f, stroke * 0.78f)))
+            float wfR = scale * 0.185f;
+            using (var wfPen = new Pen(color, Math.Max(1.0f, stroke * 0.95f)))
             {
                 g.DrawEllipse(wfPen, cx - wfR, wfY - wfR, wfR * 2f, wfR * 2f);
             }
 
-            float capR = Math.Max(1.25f, scale * 0.058f);
+            float capR = Math.Max(1.0f, scale * 0.048f);
             using (var capBrush = new SolidBrush(color))
             {
                 g.FillEllipse(capBrush, cx - capR, wfY - capR, capR * 2f, capR * 2f);

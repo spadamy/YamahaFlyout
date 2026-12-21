@@ -2,6 +2,11 @@
 
 All notable changes to **Yamaha Flyout** will be documented in this file.
 
+## [1.1.2] - 2026-12-21
+
+### Changed
+- Refined the speaker tray icon to use exact pixel-snapped `1px` lines at 16×16 (and matched Windows 11 `1/16` Fluent stroke weight across higher DPI sizes and `assets/icon.ico`), matching the crisp line thickness of the native Windows 11 network/Ethernet and volume icons.
+
 ## [1.1.1] - 2026-12-19
 
 ### Changed

@@ -24,8 +24,8 @@ function Draw-FrontSpeaker {
     [float]$cabH = $scale * 0.90
     [float]$x = $cx - ($cabW / 2.0)
     [float]$y = $cy - ($cabH / 2.0)
-    [float]$corner = [Math]::Max(2.0, ($scale * 0.125))
-    [float]$stroke = [Math]::Max(1.85, ($scale * 0.105))
+    [float]$corner = [Math]::Max(1.6, ($scale * 0.11))
+    [float]$stroke = [Math]::Max(1.0, ($scale * 0.0625))
 
     [float]$d = $corner * 2.0
     $cabPath = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -47,35 +47,35 @@ function Draw-FrontSpeaker {
         $shPen.Dispose()
     }
 
-    # Cabinet outline (bold Windows-style stroke)
+    # Cabinet outline (thin Windows 11 Fluent stroke weight)
     $pen = New-Object System.Drawing.Pen($color, $stroke)
     $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
     $g.DrawPath($pen, $cabPath)
     $cabPath.Dispose()
 
-    # Upper tweeter (bold dot at small sizes, crisp bold ring with clean separation at larger sizes)
+    # Upper tweeter (crisp dot at small sizes, clean ring at larger sizes)
     [float]$twY = $y + ($cabH * 0.24)
-    [float]$twR = $scale * 0.082
+    [float]$twR = $scale * 0.075
     if ($scale -le 24) {
         $twBrush = New-Object System.Drawing.SolidBrush($color)
-        [float]$dotR = [Math]::Max(1.55, ($scale * 0.092))
+        [float]$dotR = [Math]::Max(1.2, ($scale * 0.056))
         $g.FillEllipse($twBrush, [float]($cx - $dotR), [float]($twY - $dotR), [float]($dotR * 2.0), [float]($dotR * 2.0))
         $twBrush.Dispose()
     }
     else {
-        $twPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.65, ($stroke * 0.72)))
+        $twPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.0, ($stroke * 0.92)))
         $g.DrawEllipse($twPen, [float]($cx - $twR), [float]($twY - $twR), [float]($twR * 2.0), [float]($twR * 2.0))
         $twPen.Dispose()
     }
 
-    # Lower woofer (bold crisp ring + center dust-cap dot)
+    # Lower woofer (crisp thin ring + center dust-cap dot)
     [float]$wfY = $y + ($cabH * 0.675)
-    [float]$wfR = $scale * 0.172
-    $wfPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.65, ($stroke * 0.78)))
+    [float]$wfR = $scale * 0.185
+    $wfPen = New-Object System.Drawing.Pen($color, [Math]::Max(1.0, ($stroke * 0.95)))
     $g.DrawEllipse($wfPen, [float]($cx - $wfR), [float]($wfY - $wfR), [float]($wfR * 2.0), [float]($wfR * 2.0))
     $wfPen.Dispose()
 
-    [float]$capR = [Math]::Max(1.25, ($scale * 0.058))
+    [float]$capR = [Math]::Max(1.0, ($scale * 0.048))
     $capBrush = New-Object System.Drawing.SolidBrush($color)
     $g.FillEllipse($capBrush, [float]($cx - $capR), [float]($wfY - $capR), [float]($capR * 2.0), [float]($capR * 2.0))
     $capBrush.Dispose()

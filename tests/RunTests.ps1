@@ -313,6 +313,25 @@ foreach ($stCase in @(
 }
 Assert-Test "Tray icon stays full-opacity crisp white in ON, Standby, and Disconnected states" $alwaysWhiteOk ($stateDetails -join " | ")
 
+# Verify 16x16 tray icon uses exact 1px crisp vertical cabinet strokes (matching native Windows 11 icons)
+$thinIco = $mCreateIcon.Invoke($null, @(16, $false, $true, $false, $true))
+$thinBmp = $thinIco.ToBitmap()
+$exact1px = (
+    $thinBmp.GetPixel(1, 7).A -eq 0 -and
+    $thinBmp.GetPixel(2, 7).A -eq 255 -and
+    $thinBmp.GetPixel(3, 7).A -eq 0 -and
+    $thinBmp.GetPixel(11, 7).A -eq 0 -and
+    $thinBmp.GetPixel(12, 7).A -eq 255 -and
+    $thinBmp.GetPixel(13, 7).A -eq 0 -and
+    $thinBmp.GetPixel(7, 0).A -eq 255 -and
+    $thinBmp.GetPixel(7, 1).A -eq 0 -and
+    $thinBmp.GetPixel(7, 15).A -eq 255 -and
+    $thinBmp.GetPixel(7, 14).A -eq 0
+)
+$thinBmp.Dispose()
+$thinIco.Dispose()
+Assert-Test "16x16 tray icon has exact pixel-snapped 1px cabinet lines matching Windows 11 icons" $exact1px
+
 $icoFile = Join-Path $root 'assets\icon.ico'
 $icoBytes = [System.IO.File]::ReadAllBytes($icoFile)
 $icoCount = [BitConverter]::ToUInt16($icoBytes, 4)
